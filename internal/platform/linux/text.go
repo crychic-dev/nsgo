@@ -279,12 +279,19 @@ func (w *window) measureContext(rtl bool) uintptr {
 	return w.measureMap[i]
 }
 
+// Keep fractional advances through shaping. Core rounds the final text box
+// to device pixels, so rounding each glyph here would distort spacing.
+func configureTextContext(context uintptr, rtl bool) {
+	pangoContextSetBaseDir(context, textDirection(rtl))
+	pangoContextSetRoundGlyphPositions(context, false)
+}
+
 // newDefaultTextContext creates a PangoContext backed by GTK's default
 // PangoCairoFontMap (which is borrowed, never unreffed) with base direction rtl.
 func newDefaultTextContext(rtl bool) uintptr {
 	fontMap := pangoCairoFontMapGetDefault()
 	context := pangoFontMapCreateContext(fontMap)
-	pangoContextSetBaseDir(context, textDirection(rtl))
+	configureTextContext(context, rtl)
 	return context
 }
 
@@ -293,7 +300,7 @@ func newTextContext(rtl bool) uintptr {
 	fontMap := pangoCairoFontMapNew()
 	context := pangoFontMapCreateContext(fontMap)
 	gObjectUnref(fontMap)
-	pangoContextSetBaseDir(context, textDirection(rtl))
+	configureTextContext(context, rtl)
 	return context
 }
 
@@ -447,7 +454,7 @@ func applyLayout(l uintptr, s *textSource, width driver.Points, drawn bool) {
 	// end follow it.
 	pangoLayoutSetAutoDir(l, false)
 	if drawn {
-		pangoContextSetBaseDir(pangoLayoutGetContext(l), textDirection(s.style.RTL))
+		configureTextContext(pangoLayoutGetContext(l), s.style.RTL)
 		pangoLayoutContextChanged(l)
 	}
 	start, end := int32(pangoAlignLeft), int32(pangoAlignRight)

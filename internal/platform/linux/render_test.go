@@ -199,6 +199,31 @@ func TestFontSizesAreLogicalPixels(t *testing.T) {
 	}
 }
 
+func TestFractionalGlyphAdvances(t *testing.T) {
+	if err := openLibs(); err != nil {
+		t.Skip(err)
+	}
+	w := &window{}
+	defer w.releaseTextContexts()
+	// A repeated glyph accumulates the same rounding error at every position.
+	for _, size := range []driver.Points{14.5, 14.75, 15} {
+		font := driver.Font{Family: "Sans", Size: size}
+		text := &driver.AttributedText{Text: "MMMMMMMM", Style: driver.TextStyle{Font: font}}
+		l := layoutText(t, w, text, driver.Auto)
+		drawText(t, l, 256, 64)
+		var width, height int32
+		pangoLayoutGetSize(l.layout, &width, &height)
+		if got := fromPango(width); got != l.width {
+			t.Errorf("at size %v, drew width %v, measured %v", size, got, l.width)
+		}
+		advance := float64(l.width) / 8
+		if advance != math.Round(advance) {
+			return
+		}
+	}
+	t.Error("every glyph advance was rounded to a whole logical pixel")
+}
+
 // TestMeasuredSizesKeepTheirFractions checks that Linux measures text in Pango
 // units (pango_layout_get_size) rather than whole points, keeping fractions for
 // the core to round up to a device pixel, and that a box of the measured width

@@ -71,7 +71,7 @@ var (
 	pangoCairoLayoutPath         func(cr, layout uintptr)
 )
 
-// What TextRenderingGeometricPrecision sets on a text's Pango context.
+// Pango and Cairo text placement.
 var (
 	pangoContextGetFontMap             func(context uintptr) uintptr
 	pangoContextGetBaseDir             func(context uintptr) int32
@@ -680,8 +680,10 @@ func (p *canvasPlayer) textLayout(text string, font driver.Font, precise bool) u
 		l = pangoCairoCreateLayout(p.cr) // in a context of its own
 		if precise {
 			geometricContext(pangoLayoutGetContext(l))
-			pangoLayoutContextChanged(l)
+		} else {
+			pangoContextSetRoundGlyphPositions(pangoLayoutGetContext(l), false)
 		}
+		pangoLayoutContextChanged(l)
 	}
 	desc := fontDescription(font, uiFontFamily())
 	defer pangoFontDescriptionFree(desc)
