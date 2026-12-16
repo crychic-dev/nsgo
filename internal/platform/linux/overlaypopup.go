@@ -125,7 +125,11 @@ type overlayPopup struct {
 	nodeOrigin    driver.Point
 	width, height int32
 	// marginX and marginY are the room around the frame the popup has.
+	// slideX and slideY shift the drawn frame inside that room when the
+	// compositor slides the popup surface because its transparent shadow
+	// margin hit a screen edge, keeping the visible frame flush with want.
 	marginX, marginY float32
+	slideX, slideY   float32
 	// inputRect is the frame in the popup's surface as it was last placed (syncInputRegion).
 	inputRect cairoRectInt
 	// request is the box and side the popup was last placed against, and
@@ -371,7 +375,13 @@ func (p *overlayPopup) place() {
 	mx, my := popupMargin(v.viewStyle())
 	marginChanged := mx != p.marginX || my != p.marginY
 	p.marginX, p.marginY = mx, my
-	offX, offY := mx-float32(f.Origin.X), my-float32(f.Origin.Y)
+	box, side := v.viewProps().OverlayAnchor, v.viewProps().OverlaySide
+	reapply, appliedSide := p.planPlacement(box, side, f.Size, marginChanged)
+	if reapply {
+		p.slideX, p.slideY = 0, 0
+	}
+	padX, padY := p.framePad()
+	offX, offY := padX-float32(f.Origin.X), padY-float32(f.Origin.Y)
 	if offX != p.offX || offY != p.offY {
 		p.offX, p.offY = offX, offY
 	}
@@ -385,8 +395,6 @@ func (p *overlayPopup) place() {
 			gtkWidgetQueueResize(p.painter)
 		}
 	}
-	box, side := v.viewProps().OverlayAnchor, v.viewProps().OverlaySide
-	reapply, appliedSide := p.planPlacement(box, side, f.Size, marginChanged)
 	if !reapply {
 		return
 	}
@@ -622,10 +630,12 @@ func (p *overlayPopup) placed(surface uintptr) {
 	}
 	at := [2]int32{gdkPopupGetPositionX(surface), gdkPopupGetPositionY(surface)}
 	nx, ny = p.shadowAt(at, [2]float64{nx, ny}, drawsOnX11())
-	x := float32(at[0]) + float32(px) + painterAt.x + p.marginX - float32(nx) - rootAt.x
-	y := float32(at[1]) + float32(py) + painterAt.y + p.marginY - float32(ny) - rootAt.y
+	surfX := float32(at[0]) + float32(px) + painterAt.x - float32(nx) - rootAt.x
+	surfY := float32(at[1]) + float32(py) + painterAt.y - float32(ny) - rootAt.y
+	surfW := float32(gdkSurfaceGetWidth(surface)) - painterAt.x
+	surfH := float32(gdkSurfaceGetHeight(surface)) - painterAt.y
 	f := p.v.frame
-	side, ok := placedSide(p.side, g, p.request, x, y, f.Size)
+	side, ok := placedSide(p.side, g, p.request, surfX+p.marginX, surfY+p.marginY, f.Size)
 	if !ok {
 		return
 	}
@@ -653,13 +663,27 @@ func (p *overlayPopup) placed(surface uintptr) {
 		return
 	}
 	p.setUnplaced(false)
+	// When the compositor slides the popup surface along the cross-axis
+	// because its transparent shadow margin hit a screen edge, shift the
+	// visible frame inside the painter's shadow room so it stays aligned
+	// with p.want without clipping the frame itself.
+	padX, padY := popupSlidePad(side, p.want, surfX, surfY, surfW, surfH, f.Size, p.marginX, p.marginY)
+	slideX, slideY := padX-p.marginX, padY-p.marginY
+	if slideX != p.slideX || slideY != p.slideY {
+		p.slideX, p.slideY = slideX, slideY
+		if p.painter != 0 && gtkWidgetQueueDraw != nil {
+			gtkWidgetQueueDraw(p.painter)
+		}
+	}
+	x, y := surfX+padX, surfY+padY
+	p.offX, p.offY = padX-x, padY-y
 	// The compositor shrinks a popup the screen has no room for: the
 	// frame's share of what it gave is the overlay's room there. The
 	// popover lays the painter out from the surface's start whichever side
 	// was cut, so the frame keeps what is past its start.
 	shown := driver.Size{
-		Width:  driver.Points(min(float32(gdkSurfaceGetWidth(surface))-painterAt.x-p.marginX, float32(f.Size.Width))),
-		Height: driver.Points(min(float32(gdkSurfaceGetHeight(surface))-painterAt.y-p.marginY, float32(f.Size.Height))),
+		Width:  driver.Points(min(surfW-padX, float32(f.Size.Width))),
+		Height: driver.Points(min(surfH-padY, float32(f.Size.Height))),
 	}
 	ev := driver.Event{Kind: driver.EventOverlayPlaced, ID: p.v.id,
 		Point: driver.Point{X: driver.Points(math.Round(float64(x))), Y: driver.Points(math.Round(float64(y)))},
@@ -697,7 +721,7 @@ func (p *overlayPopup) placed(surface uintptr) {
 		w.engine.Dispatch(ev)
 	}
 	// The shadow lets the pointer through: only the frame takes it.
-	p.inputRect = cairoRectInt{int32(math.Round(px + float64(painterAt.x+p.marginX))), int32(math.Round(py + float64(painterAt.y+p.marginY))),
+	p.inputRect = cairoRectInt{int32(math.Round(px + float64(painterAt.x+padX))), int32(math.Round(py + float64(painterAt.y+padY))),
 		int32(math.Ceil(float64(f.Size.Width))), int32(math.Ceil(float64(f.Size.Height)))}
 	p.syncInputRegion()
 }
@@ -912,10 +936,33 @@ func (p *overlayPopup) shouldFlipReapply(side uint8) bool {
 	return side != p.appliedSide && !p.flipAdjusted && (p.marginX > 0 || p.marginY > 0)
 }
 
+// popupSlidePad returns the painter-local (padX, padY) for the visible frame
+// after the compositor places the popup surface at (surfX, surfY) with size
+// (surfW, surfH). Along the cross-axis, if a screen edge slid the transparent
+// shadow margin, the frame shifts inside the shadow room to stay aligned with
+// want without clipping the visible frame.
+func popupSlidePad(side uint8, want driver.Point, surfX, surfY, surfW, surfH float32, size driver.Size, mx, my float32) (float32, float32) {
+	padX, padY := mx, my
+	switch side {
+	case driver.OverlaySideLeft, driver.OverlaySideRight:
+		maxY := max(float32(0), min(2*my, surfH-float32(size.Height)))
+		padY = min(max(float32(want.Y)-surfY, 0), maxY)
+	default:
+		maxX := max(float32(0), min(2*mx, surfW-float32(size.Width)))
+		padX = min(max(float32(want.X)-surfX, 0), maxX)
+	}
+	return padX, padY
+}
+
+func (p *overlayPopup) framePad() (float32, float32) {
+	return p.marginX + p.slideX, p.marginY + p.slideY
+}
+
 // drawOffset returns the translation that places p.node (recorded when p.v
-// was allocated at p.nodeOrigin) at (p.marginX, p.marginY) inside p.painter.
+// was allocated at p.nodeOrigin) at p.framePad() inside p.painter.
 func (p *overlayPopup) drawOffset() (float32, float32) {
-	return p.marginX - float32(p.nodeOrigin.X), p.marginY - float32(p.nodeOrigin.Y)
+	padX, padY := p.framePad()
+	return padX - float32(p.nodeOrigin.X), padY - float32(p.nodeOrigin.Y)
 }
 
 // popupInput returns the window a popup's input controller's data names,
