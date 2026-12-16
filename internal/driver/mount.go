@@ -1405,6 +1405,10 @@ type ViewProps struct {
 	// ScrollTarget, when non-zero, names the scroll view that scrolls starting
 	// on this view go to (View.ScrollTarget).
 	ScrollTarget NodeID
+	// TouchResponder says the view claims touches as a touch responder
+	// (View.Responder), so a press on it is the view's and selection
+	// areas behind it do not select.
+	TouchResponder bool
 	// SelectionArea is a view's, Selectable and SelectionColor a text's.
 	SelectionArea  bool
 	Selectable     Selectable
