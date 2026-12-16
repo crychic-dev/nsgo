@@ -213,6 +213,10 @@ func (w *window) applyTray(cfg driver.TrayConfig) {
 	}
 	w.trays[cfg.ID] = tr
 	tr.owner = gBusOwnNameOnConnection(bus, cstr(tr.name), 0, cbTrayAcquired, 0, w.handle, 0)
+	// Build the menu before a host asks for its first layout, so a dbusmenu
+	// host pops it up at its full size instead of adding items to an already
+	// mapped popup.
+	w.askTrayMenu(tr)
 }
 
 // trayConnection opens a session bus connection for one tray, 0 without a session bus.
