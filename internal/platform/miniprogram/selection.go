@@ -35,7 +35,7 @@ func (m *mounter) selectionAreaAt(v *view, p driver.Point) *view {
 		switch {
 		case cur.kind == driver.KindInput || cur.kind == driver.KindWeb || cur.kind == driver.KindVideo:
 			return textselect.Keeps
-		case cur.events.Has(driver.EventLongPress) || cur.events.Has(driver.EventPan) || m.animator.PanBound(cur.id):
+		case cur.props.TouchResponder || cur.events.Has(driver.EventLongPress) || cur.events.Has(driver.EventPan) || m.animator.PanBound(cur.id):
 			return textselect.Keeps
 		case cur.props.SelectionArea:
 			return textselect.Area

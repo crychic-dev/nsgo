@@ -2538,6 +2538,25 @@ func TestWindowDragAtBacktracksPastNonHittingSiblings(t *testing.T) {
 	}
 }
 
+// TestWindowDragHonoursTouchResponder checks a touch responder blocks a window drag.
+func TestWindowDragHonoursTouchResponder(t *testing.T) {
+	visible := driver.ViewStyle{Opacity: 1}
+	root := &view{id: 1, kind: driver.KindView, style: visible,
+		frame: driver.Bounds{Size: driver.Size{Width: 400, Height: 200}},
+		props: driver.ViewProps{WindowDrag: driver.WindowDragOn}}
+	responder := &view{id: 2, kind: driver.KindView, parent: root, style: visible,
+		frame: driver.Bounds{Origin: driver.Point{X: 100, Y: 0}, Size: driver.Size{Width: 20, Height: 40}},
+		props: driver.ViewProps{TouchResponder: true}}
+	root.children = []*view{responder}
+	w := &window{root: 1, views: []*view{nil, root, responder}}
+	if w.windowDragAt(driver.Point{X: 110, Y: 20}) {
+		t.Fatal("windowDragAt(touch responder) = true, want false")
+	}
+	if !w.windowDragAt(driver.Point{X: 250, Y: 20}) {
+		t.Fatal("windowDragAt(title bar beside responder) = false, want true")
+	}
+}
+
 // TestScrollByCarriesAGlide inserts rows above a view a finger let go,
 // as an anchored Scroll does: the glide goes on from the shifted offset
 // and stops at the content's new edges.

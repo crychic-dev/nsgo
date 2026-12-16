@@ -105,3 +105,28 @@ func TestPinnedMotionWinsOverTheBrowsers(t *testing.T) {
 		}
 	}
 }
+
+// Touch responder views keep the browser from selecting text behind them.
+func TestTouchResponderFeelsUnselectable(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		v    view
+		want string
+	}{
+		{"plain", view{}, ""},
+		{"touch responder", view{touchResponder: true}, "none"},
+		{"touch responder in an area", view{touchResponder: true, area: true}, "none"},
+		{"selection area", view{area: true}, "text"},
+	} {
+		css := string(tc.v.feelCSSWith(nil, nil))
+		got := ""
+		for d := range strings.SplitSeq(css, ";") {
+			if name, value, ok := strings.Cut(d, ":"); ok && name == "user-select" {
+				got = value
+			}
+		}
+		if got != tc.want {
+			t.Errorf("%s: user-select %q, want %q (%s)", tc.name, got, tc.want, css)
+		}
+	}
+}

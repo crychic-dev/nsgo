@@ -1262,7 +1262,7 @@ func (w *window) beginWindowDrag(button uint32, device uintptr, at driver.Point)
 		return false
 	}
 	if control := viewAt(root, at, func(v *view) bool {
-		return v.events.Has(driver.EventPress) || v.events.Has(driver.EventPan) || v.dragsFiles() || v.dragsValue() || v.kind == driver.KindInput || v.kind == driver.KindWeb
+		return v.events.Has(driver.EventPress) || v.events.Has(driver.EventPan) || v.dragsFiles() || v.dragsValue() || v.kind == driver.KindInput || v.kind == driver.KindWeb || v.props.TouchResponder
 	}); control != nil && control != drag && descendant(control, drag) {
 		return false
 	}

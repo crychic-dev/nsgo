@@ -694,7 +694,8 @@ func onInput(view, scroll objc.ID) bool {
 func handlesTouches(view, scroll objc.ID) bool {
 	for p := view; p != 0 && p != scroll; p = p.Send(selSuperview) {
 		if v := views[p]; v != nil && (v.events.Has(driver.EventPress) || v.events.Has(driver.EventLongPress) ||
-			v.events.Has(driver.EventPressDown) || v.events.Has(driver.EventPan)) {
+			v.events.Has(driver.EventPressDown) || v.events.Has(driver.EventPan) ||
+			v.viewProps().TouchResponder) {
 			return true
 		}
 	}

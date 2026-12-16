@@ -561,6 +561,7 @@ func dragsWindow(hit, stop objc.ID) bool {
 // takesPointer reports whether presses on v are the app's.
 func (v *view) takesPointer() bool {
 	return v.kind == driver.KindInput || v.kind == driver.KindScroll || v.kind == driver.KindWeb || v.pressable() ||
+		v.viewProps().TouchResponder ||
 		v.events.Has(driver.EventPan) || v.events.Has(driver.EventPinch) || v.events.Has(driver.EventRotation) ||
 		v.events.Has(driver.EventContextMenu) || v.dragsFiles() || v.dragsValue()
 }

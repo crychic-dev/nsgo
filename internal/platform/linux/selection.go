@@ -28,15 +28,12 @@ func (w *window) areaAt(p driver.Point) (area *view, onLink bool) {
 	slices.Reverse(under)
 	area, _ = textselect.AreaAt(under, func(v *view) textselect.Taker {
 		switch {
-		case v.kind == driver.KindInput || v.kind == driver.KindWeb || v.native != nil:
-			return textselect.Keeps
 		case v.linkText():
 			if v.props.Selectable == driver.SelectableOn {
 				return textselect.SelectableText
 			}
 			return textselect.Passes
-		case v.events.Has(driver.EventPress) || v.events.Has(driver.EventLongPress) ||
-			v.events.Has(driver.EventPressDown) || v.events.Has(driver.EventPan) || v.dragsFiles() || v.dragsValue():
+		case v.keepsPress():
 			return textselect.Keeps
 		case v.props.SelectionArea:
 			return textselect.Area
@@ -52,7 +49,7 @@ func (w *window) areaAt(p driver.Point) (area *view, onLink bool) {
 // no gesture of its own that keeps a press from selecting.
 func (v *view) linkText() bool {
 	return v.kind == driver.KindText && textselect.LinkText(v.spans) &&
-		!v.events.Has(driver.EventPan) && !v.dragsFiles() && !v.dragsValue()
+		!v.props.TouchResponder && !v.events.Has(driver.EventPan) && !v.dragsFiles() && !v.dragsValue()
 }
 
 // linkAt reports whether p, in surface points, lands on a link span of v.
@@ -68,18 +65,26 @@ func (v *view) linkAt(p driver.Point) bool {
 	return driver.PressesAt(v.spans, l.glyphAt(local.X-v.content.Origin.X, local.Y-v.content.Origin.Y))
 }
 
+// keepsPress reports whether v takes a press itself: a field, a page, a
+// pressable view, a pan, a file or value drag, or a touch responder.
+func (v *view) keepsPress() bool {
+	return v.kind == driver.KindInput || v.kind == driver.KindWeb || v.native != nil ||
+		v.props.TouchResponder ||
+		v.events.Has(driver.EventPress) || v.events.Has(driver.EventLongPress) ||
+		v.events.Has(driver.EventPressDown) || v.events.Has(driver.EventPan) ||
+		v.dragsFiles() || v.dragsValue()
+}
+
 // selects reports whether a press on text v selects, as areaAt finds:
 // it is in an area, or selectable on its own, with no pressable or pan
 // ancestor between.
 func (v *view) selects() bool {
 	if v.kind != driver.KindText || v.props.Selectable == driver.SelectableOff ||
-		v.events.Has(driver.EventPan) || v.dragsFiles() || v.dragsValue() {
+		v.props.TouchResponder || v.events.Has(driver.EventPan) || v.dragsFiles() || v.dragsValue() {
 		return false
 	}
 	for n := v.parent; n != nil; n = n.parent {
-		if n.kind == driver.KindInput || n.kind == driver.KindWeb || n.native != nil ||
-			n.events.Has(driver.EventPress) || n.events.Has(driver.EventLongPress) ||
-			n.events.Has(driver.EventPressDown) || n.events.Has(driver.EventPan) || n.dragsFiles() || n.dragsValue() {
+		if n.keepsPress() {
 			return false
 		}
 		if n.props.SelectionArea {

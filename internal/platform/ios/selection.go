@@ -485,7 +485,7 @@ func selectReceives(_ objc.ID, _ objc.SEL, r, touch objc.ID) bool {
 	}
 	for n := touch.Send(selView); n != 0 && n != stop; n = n.Send(selSuperview) {
 		if v := views[n]; v != nil && v.native == n && (v.kind == driver.KindInput || v.kind == driver.KindWeb || v.pan != 0 ||
-			v.events.Has(driver.EventLongPress)) {
+			v.viewProps().TouchResponder || v.events.Has(driver.EventLongPress)) {
 			return false
 		}
 	}

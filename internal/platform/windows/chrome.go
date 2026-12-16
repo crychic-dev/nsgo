@@ -1118,7 +1118,7 @@ func (w *window) windowDragAt(p driver.Point) bool {
 
 // takesPointer reports whether presses on v are the app's.
 func takesPointer(v *view) bool {
-	if v.kind == driver.KindInput || v.kind == driver.KindScroll {
+	if v.kind == driver.KindInput || v.kind == driver.KindScroll || v.props.TouchResponder {
 		return true
 	}
 	if slices.ContainsFunc([]driver.EventKind{driver.EventPress, driver.EventPressDown, driver.EventLongPress,

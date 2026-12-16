@@ -43,9 +43,29 @@ func (s *surface) setSelection(v *view, p *driver.ViewProps) {
 			}
 		}
 	}
-	if p.SelectionArea != v.area {
-		v.area = p.SelectionArea
+	if p.SelectionArea != v.area || p.TouchResponder != v.touchResponder {
+		v.area, v.touchResponder = p.SelectionArea, p.TouchResponder
 		s.setFeel(v)
+	}
+}
+
+// touchResponderAt returns the nearest view around el that claims its
+// presses as the touch responder.
+func (s *surface) touchResponderAt(el js.Value) *view {
+	for ; el.Truthy() && !el.Equal(s.host); el = el.Get("parentElement") {
+		if v := s.viewOf(el); v != nil && v.touchResponder {
+			return v
+		}
+	}
+	return nil
+}
+
+// selectStart keeps a selection from starting in or from a view that claims
+// touches as the touch responder, such as a custom scroll bar over a
+// selection area.
+func (s *surface) selectStart(e js.Value) {
+	if s.touchResponderAt(e.Get("target")) != nil {
+		e.Call("preventDefault")
 	}
 }
 

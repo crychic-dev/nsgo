@@ -363,11 +363,13 @@ type view struct {
 	// panActivation decides when a drag on the view becomes its pan.
 	panActivation driver.PanActivation
 	listeners     listeners
-	// A text's selection props, and whether a view is a selection area.
-	selectable driver.Selectable
-	selColor   driver.Color
-	area       bool
-	disabled   bool
+	// A text's selection props, and whether a view is a selection area or
+	// claims touches as the touch responder.
+	selectable     driver.Selectable
+	selColor       driver.Color
+	area           bool
+	touchResponder bool
+	disabled       bool
 	// props are the view's last props; grouped hides its children from
 	// screen readers, and a11yFocus keeps it focusable for them.
 	props     *driver.ViewProps
@@ -2541,9 +2543,9 @@ func (s *surface) setFeel(v *view) {
 // feelCSS appends to c what v's events and props make of the pointer:
 // its cursor only from Style.Cursor or Style.CursorImage, so pressable views
 // keep the arrow as on the desktops; the browser's touch scrolling and zooming
-// kept out of its gestures; pressable views and views with gestures keep the
-// page's own text selection, callout and tap highlight out, and a selection
-// area selects text.
+// kept out of its gestures; pressable views, views with gestures and views
+// that claim touches as the touch responder keep the page's own text
+// selection, callout and tap highlight out, and a selection area selects text.
 func (v *view) feelCSS(c cssText) cssText {
 	return v.feelCSSWith(c, nil)
 }
@@ -2566,7 +2568,7 @@ func (v *view) feelCSSWith(c cssText, s *surface) cssText {
 	if v.kind != driver.KindInput {
 		c.add("touch-action", v.touchAction())
 		switch {
-		case v.pressable() || v.hasGestures():
+		case v.touchResponder || v.pressable() || v.hasGestures():
 			c.add("user-select", "none")
 			c.add("-webkit-user-select", "none")
 			c.add("-webkit-touch-callout", "none")
@@ -3071,6 +3073,7 @@ func (s *surface) listenModifiers(ls *listeners) {
 	ls.on(s.doc, "keydown", changed)
 	ls.on(s.doc, "keyup", changed)
 	ls.on(s.doc, "selectionchange", func(js.Value) { s.selectionChanged() })
+	ls.on(s.doc, "selectstart", s.selectStart)
 	ls.on(s.host, "mousedown", func(e js.Value) { s.mouseButtonDown(e) })
 	ls.on(js.Global(), "mouseup", func(e js.Value) { s.mouseButtonUp(e) })
 }

@@ -107,3 +107,39 @@ func TestTouchMovePreventDefaultSync(t *testing.T) {
 	}
 	s.touch.blocked = false
 }
+
+func TestSelectStartBlockedInTouchResponder(t *testing.T) {
+	doc := js.Global().Get("document")
+	if !doc.Truthy() {
+		t.Skip("no document here: run with nsgo test -target web")
+	}
+	host := doc.Call("createElement", "div")
+	doc.Get("body").Call("appendChild", host)
+	defer host.Call("remove")
+	responder := doc.Call("createElement", "div")
+	host.Call("appendChild", responder)
+	child := doc.Call("createElement", "span")
+	responder.Call("appendChild", child)
+	outside := doc.Call("createElement", "div")
+	host.Call("appendChild", outside)
+	responder.Set("nsgoID", 1)
+	s := &surface{doc: doc, host: host, views: []*view{nil, {id: 1, el: responder, touchResponder: true}}}
+
+	handler := js.FuncOf(func(_ js.Value, args []js.Value) any {
+		s.selectStart(args[0])
+		return nil
+	})
+	defer handler.Release()
+	host.Call("addEventListener", "selectstart", handler)
+
+	ev := js.Global().Get("Event").New("selectstart", map[string]any{"bubbles": true, "cancelable": true})
+	child.Call("dispatchEvent", ev)
+	if !ev.Get("defaultPrevented").Bool() {
+		t.Error("selectstart in a touch responder was not prevented")
+	}
+	ev2 := js.Global().Get("Event").New("selectstart", map[string]any{"bubbles": true, "cancelable": true})
+	outside.Call("dispatchEvent", ev2)
+	if ev2.Get("defaultPrevented").Bool() {
+		t.Error("selectstart outside the touch responder was prevented")
+	}
+}

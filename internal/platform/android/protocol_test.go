@@ -521,6 +521,34 @@ func TestViewPropsEncodesLevelAndSpinButton(t *testing.T) {
 	}
 }
 
+func TestWriteViewPropsEncodesTouchResponder(t *testing.T) {
+	var w writer
+	writeViewProps(&w, &driver.ViewProps{Invalid: true, LabelPress: true, TouchResponder: true})
+	r := reader{w.buf}
+	_ = r.byte()
+	_ = r.byte()
+	_, _ = r.str(), r.str()
+	_, _, _, _ = r.points(), r.points(), r.points(), r.points()
+	_ = r.str()
+	_ = r.byte()
+	_, _ = r.byte(), r.byte()
+	_, _, _ = r.float(), r.float(), r.float()
+	_ = r.str()
+	for range r.u32() {
+		_, _ = r.str(), r.str()
+	}
+	_ = r.byte()
+	_, _, _, _ = r.points(), r.points(), r.points(), r.points()
+	_ = r.u32()
+	if r.byte() != 0 {
+		_, _ = r.u32(), r.points()
+	}
+	_, _, _ = r.byte(), r.byte(), r.u32()
+	if flags := r.byte(); flags != 1<<0|1<<1|1<<2 {
+		t.Fatalf("label flags = %08b, want Invalid, LabelPress and TouchResponder set", flags)
+	}
+}
+
 // TestWriteViewPropsEncodesRolesPressedBusy checks that writeViewProps encodes all NSH 0.4.0 roles and the Pressed and Busy state bits in the exact layout NsgoView.props reads.
 func TestWriteViewPropsEncodesRolesPressedBusy(t *testing.T) {
 	roles := []driver.Role{

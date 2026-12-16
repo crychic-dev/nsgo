@@ -123,6 +123,34 @@ func TestSelectionAreaLongPressDragHandlesAndClear(t *testing.T) {
 	}
 }
 
+func TestTouchResponderBlocksSelection(t *testing.T) {
+	h := &fakeHost{}
+	m := newMounter(h)
+	te := NewTextEngine(&approx{})
+	at := plain("hello world")
+	l := te.Prepare(at).Layout(driver.Size{Width: 200, Height: 12})
+	m.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
+		{Kind: driver.ItemCreate, ID: 1, View: driver.KindView},
+		{Kind: driver.ItemCreate, ID: 2, View: driver.KindText},
+		{Kind: driver.ItemCreate, ID: 3, View: driver.KindView},
+		{Kind: driver.ItemInsert, ID: 2, Parent: 1},
+		{Kind: driver.ItemInsert, ID: 3, Parent: 1},
+		frame(1, 0, 0, 300, 100),
+		frame(2, 0, 0, 200, 12),
+		frame(3, 200, 0, 100, 100),
+		{Kind: driver.ItemViewProps, ID: 1, ViewProps: &driver.ViewProps{SelectionArea: true}},
+		{Kind: driver.ItemViewProps, ID: 2, ViewProps: &driver.ViewProps{Selectable: driver.SelectableOn}},
+		{Kind: driver.ItemViewProps, ID: 3, ViewProps: &driver.ViewProps{TouchResponder: true}},
+		{Kind: driver.ItemText, ID: 2, Text: &driver.TextContent{Text: at.Text, Layout: l, Content: driver.Bounds{Size: driver.Size{Width: 200, Height: 12}}}},
+	}})
+	if area := m.selectionAreaAt(m.view(1), driver.Point{X: 250, Y: 20}); area != nil {
+		t.Fatalf("areaAt over touch responder = %v, want nil", area)
+	}
+	if area := m.selectionAreaAt(m.view(1), driver.Point{X: 20, Y: 6}); area != m.view(1) {
+		t.Fatalf("areaAt over text = %v, want root %v", area, m.view(1))
+	}
+}
+
 func TestStandaloneSelectableTextAndBatchRefresh(t *testing.T) {
 	h := &fakeHost{}
 	m := newMounter(h)

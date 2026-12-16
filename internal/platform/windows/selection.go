@@ -28,15 +28,12 @@ func (w *window) areaAt(p driver.Point) (area *view, onLink bool) {
 	}
 	area, _ = textselect.AreaAt(under, func(v *view) textselect.Taker {
 		switch {
-		case v.kind == driver.KindInput || v.kind == driver.KindWeb || v.kind == driver.KindNative:
-			return textselect.Keeps
 		case v.linkText():
 			if v.props.Selectable == driver.SelectableOn {
 				return textselect.SelectableText
 			}
 			return textselect.Passes
-		case v.events.Has(driver.EventPress) || v.events.Has(driver.EventLongPress) ||
-			v.events.Has(driver.EventPressDown) || v.events.Has(driver.EventPan) || v.dragsFiles():
+		case v.keepsPress():
 			return textselect.Keeps
 		case v.props.SelectionArea:
 			return textselect.Area
@@ -52,7 +49,17 @@ func (w *window) areaAt(p driver.Point) (area *view, onLink bool) {
 // no gesture of its own that keeps a press from selecting.
 func (v *view) linkText() bool {
 	return v.kind == driver.KindText && textselect.LinkText(v.spans) &&
-		!v.events.Has(driver.EventPan) && !v.dragsFiles()
+		!v.props.TouchResponder && !v.events.Has(driver.EventPan) && !v.dragsFiles()
+}
+
+// keepsPress reports whether v takes a press itself: a field, a page, a
+// pressable view, a pan, a file drag, or a touch responder.
+func (v *view) keepsPress() bool {
+	return v.kind == driver.KindInput || v.kind == driver.KindWeb || v.kind == driver.KindNative ||
+		v.props.TouchResponder ||
+		v.events.Has(driver.EventPress) || v.events.Has(driver.EventLongPress) ||
+		v.events.Has(driver.EventPressDown) || v.events.Has(driver.EventPan) ||
+		v.dragsFiles()
 }
 
 // linkAt reports whether p, in surface points, lands on a link span of v.
@@ -73,13 +80,11 @@ func (v *view) linkAt(p driver.Point) bool {
 // ancestor between.
 func (v *view) selects() bool {
 	if v.kind != driver.KindText || v.props.Selectable == driver.SelectableOff ||
-		v.events.Has(driver.EventPan) || v.dragsFiles() {
+		v.props.TouchResponder || v.events.Has(driver.EventPan) || v.dragsFiles() {
 		return false
 	}
 	for n := v.parent; n != nil; n = n.parent {
-		if n.kind == driver.KindInput || n.kind == driver.KindWeb || n.kind == driver.KindNative ||
-			n.events.Has(driver.EventPress) || n.events.Has(driver.EventLongPress) ||
-			n.events.Has(driver.EventPressDown) || n.events.Has(driver.EventPan) || n.dragsFiles() {
+		if n.keepsPress() {
 			return false
 		}
 		if n.props.SelectionArea {

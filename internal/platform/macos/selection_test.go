@@ -107,6 +107,46 @@ func (h *selectionHarness) rightClickInSurface(p apple.CGPoint) objc.ID {
 		evRightDown, loc, uint(0), 0.0, objc.Send[int](h.window, sel("windowNumber")), objc.ID(0), 0, 1, float32(1))
 }
 
+func TestTouchResponderBlocksSelection(t *testing.T) {
+	onMain(func() {
+		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+		defer pool.Send(sel("drain"))
+		h := newSelectionHarness(t, "hello world")
+		defer h.cleanup()
+
+		native := objc.ID(classView).Send(selNew)
+		native.Send(selSetFrame, apple.Rect(300, 0, 100, 200))
+		h.area.native.Send(selAddSubview, native)
+		responder := &view{
+			surface: h.surface, id: 3, kind: driver.KindView, native: native, content: native,
+			up: h.area, style: &driver.DefaultViewStyle, props: &driver.ViewProps{TouchResponder: true},
+		}
+		views[native] = responder
+		defer delete(views, native)
+
+		loc := objc.Send[apple.CGPoint](h.surface.native, sel("convertPoint:toView:"), apple.CGPoint{X: 350, Y: 100}, objc.ID(0))
+		event := objc.ID(apple.Class("NSEvent")).Send(
+			sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
+			evLeftDown, loc, uint(0), 0.0, objc.Send[int](h.window, sel("windowNumber")), objc.ID(0), 0, 1, float32(1))
+		if area, press := h.surface.areaAt(event); area != nil || press != nil {
+			t.Fatalf("areaAt over touch responder = (%v, %v), want (nil, nil)", area, press)
+		}
+		if !responder.takesPointer() {
+			t.Fatal("takesPointer over touch responder = false, want true")
+		}
+
+		panel := &view{kind: driver.KindView, props: &driver.ViewProps{TouchResponder: true}}
+		label := &view{kind: driver.KindText, up: panel, selectable: driver.SelectableOn}
+		if label.selects() {
+			t.Fatal("selectable text inside a touch responder selects")
+		}
+		panel.props = &driver.ViewProps{}
+		if !label.selects() {
+			t.Fatal("selectable text outside a touch responder does not select")
+		}
+	})
+}
+
 func TestSelectionGeometryUsesAreaCoordinates(t *testing.T) {
 	onMain(func() {
 		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
