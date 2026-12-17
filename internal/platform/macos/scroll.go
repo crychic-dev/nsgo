@@ -880,6 +880,9 @@ func (v *view) setContent(size driver.Size) {
 		v.tickOn()
 	}
 	v.updateOverlay()
+	if v.showEdges() {
+		v.fadeContent()
+	}
 }
 
 // setRefreshing shows the spinner above the content, scrolling to it from

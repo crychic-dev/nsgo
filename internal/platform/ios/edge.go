@@ -157,9 +157,10 @@ func (v *view) edgeUnder(side driver.Side) driver.Points {
 }
 
 // showEdges shows each side's effect as far as the content has scrolled
-// under it.
-func (v *view) showEdges() {
+// under it, and reports whether any changed.
+func (v *view) showEdges() bool {
 	s := v.sc
+	changed := false
 	for side := range s.edges {
 		ev := &s.edges[side]
 		if ev.holder == 0 {
@@ -169,13 +170,14 @@ func (v *view) showEdges() {
 		if k == ev.shown {
 			continue
 		}
-		ev.shown = k
+		ev.shown, changed = k, true
 		apple.WithoutAnimation(func() {
 			ev.holder.Send(selSetHidden, k == 0)
 			apple.SetEdgeBlur(ev.backdrop, ev.blur, k)
 			ev.paint.Show(k)
 		})
 	}
+	return changed
 }
 
 // fadeContent fades the content in the container where the effects shown

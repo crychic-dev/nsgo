@@ -220,6 +220,9 @@ func (v *view) configureScroll(c *driver.ScrollConfig) {
 func (v *view) setInset(in driver.Edges) {
 	v.native.Send(sel("setContentInset:"), edgeInsets{Top: float64(in.Top + v.sc.room), Left: float64(in.Left),
 		Bottom: float64(in.Bottom + v.sc.keyboard), Right: float64(in.Right)})
+	if v.showEdges() {
+		v.fadeContent()
+	}
 }
 
 // setRoom keeps the room of the app's own refresh indicator above the
@@ -314,10 +317,13 @@ func (v *view) setContent(size driver.Size) {
 	v.sc.content = size
 	if v.sc.zoom != 0 {
 		v.layoutZoom()
-		return
+	} else {
+		v.native.Send(selSetContentSize, apple.CGSize{Width: float64(size.Width), Height: float64(size.Height)})
+		v.updateHandle()
 	}
-	v.native.Send(selSetContentSize, apple.CGSize{Width: float64(size.Width), Height: float64(size.Height)})
-	v.updateHandle()
+	if v.showEdges() {
+		v.fadeContent()
+	}
 }
 
 func scrollLimits(n objc.ID) (start, end apple.CGPoint) {
@@ -350,6 +356,9 @@ func (s *surface) pullBackResizedScrolls() {
 		}
 		if v.sc.zoom != 0 {
 			v.layoutZoom()
+			if v.showEdges() {
+				v.fadeContent()
+			}
 		}
 		_, end := scrollLimits(n)
 		at := objc.Send[apple.CGPoint](n, selContentOffset)
@@ -638,6 +647,9 @@ func scrollDidZoom(self objc.ID, _ objc.SEL, _ objc.ID) {
 		dx := max(seen.Width-float64(in.Left+in.Right)-w, 0)
 		dy := max(seen.Height-float64(in.Top+in.Bottom)-h, 0)
 		v.sc.zoom.Send(sel("setCenter:"), apple.CGPoint{X: (w + dx) / 2, Y: (h + dy) / 2})
+	}
+	if v.hasEdges() {
+		v.followEdges()
 	}
 	v.surface.revisit()
 	v.scrollEvent(driver.EventScroll)

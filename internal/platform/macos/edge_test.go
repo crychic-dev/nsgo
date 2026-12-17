@@ -86,3 +86,77 @@ func TestEdgesShowOverContentScrolledUnder(t *testing.T) {
 		check("over an opaque background", true, 1, false)
 	})
 }
+
+// A scroll view's edge effects refresh when its content size, its bars'
+// extent, or its viewport changes, not only on scroll or window resize.
+func TestEdgesRefreshWhenContentSizeChanges(t *testing.T) {
+	onMain(func() {
+		loadAppKit()
+		s := &surface{native: objc.ID(classView).Send(selNew), animator: driver.NewAnimator(nil)}
+		defer s.native.Send(selRelease)
+		defer func() { s.closed = true }()
+		v := s.create(driver.KindScroll, 1)
+		defer v.native.Send(selRelease)
+		defer delete(views, v.native)
+		defer s.forgetScroll(v)
+		s.views = []*view{nil, v}
+		v.frame = driver.Bounds{Size: driver.Size{Width: 100, Height: 200}}
+		v.sizeScroll()
+		v.sc.ticking = true
+		layer := objc.ID(apple.Msg(v.content, selLayer))
+		defer apple.ForgetHolder(layer)
+
+		// Mount order: ItemScrollConfig arrives before ItemScrollContent,
+		// or a List mounts empty and its items arrive asynchronously.
+		var c driver.ScrollConfig
+		c.Edges[driver.SideBottom] = driver.ScrollEdge{Effect: driver.EdgeEffectSoft, Extent: 40}
+		v.configureScroll(&c)
+		bottom := &v.sc.edges[driver.SideBottom]
+		if bottom.holder == 0 {
+			t.Fatal("no effect at the bottom")
+		}
+		check := func(what string, shown bool, k float32, fades bool) {
+			t.Helper()
+			if hidden := objc.Send[bool](bottom.holder, sel("isHidden")); hidden == shown {
+				t.Errorf("%s: effect hidden %v, want %v", what, hidden, !shown)
+			}
+			if bottom.shown != k {
+				t.Errorf("%s: strength %v, want %v", what, bottom.shown, k)
+			}
+			if m := layer.Send(sel("mask")); (m != 0) != fades {
+				t.Errorf("%s: content masked %v, want %v", what, m != 0, fades)
+			}
+		}
+
+		check("before content", false, 0, false)
+
+		v.setContent(driver.Size{Width: 100, Height: 150})
+		check("content fits", false, 0, false)
+
+		v.setContent(driver.Size{Width: 100, Height: 200 + driver.SoftEdgeTail/2})
+		check("content grows half a tail past viewport", true, 0.5, true)
+
+		v.setContent(driver.Size{Width: 100, Height: 1000})
+		check("content overflows", true, 1, true)
+
+		// Changing the bar's extent updates the band height while keeping
+		// the effect visible.
+		c.Edges[driver.SideBottom].Extent = 64
+		v.configureScroll(&c)
+		check("bar extent grew", true, 1, true)
+		if got, want := objc.Send[apple.CGRect](bottom.holder, sel("frame")).Size.Height, float64(64+driver.SoftEdgeTail); got != want {
+			t.Errorf("bar extent grew: band height %v, want %v", got, want)
+		}
+
+		// Shrinking content back below the viewport hides the effect again.
+		v.setContent(driver.Size{Width: 100, Height: 150})
+		check("content shrank to fit", false, 0, false)
+
+		// Growing content again, then enlarging the viewport past it hides it.
+		v.setContent(driver.Size{Width: 100, Height: 300})
+		check("content overflows again", true, 1, true)
+		v.frame.Size.Height = 350
+		v.sizeScroll()
+		check("viewport grew to fit", false, 0, false)
+	})
+}
