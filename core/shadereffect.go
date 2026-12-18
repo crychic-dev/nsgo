@@ -517,7 +517,7 @@ func (t *Tree) navigate(n *node, top *node) {
 
 // emitFx sends n's shader when it changed.
 func (t *Tree) emitFx(n *node) {
-	if fx := n.fx; fx != nil && fx.fresh {
+	if fx := n.fx; fx != nil && fx.fresh && !t.holdPixels(shaderFramesStale(fx.sent, fx.frames)) {
 		fx.fresh = false
 		t.items = append(t.items, driver.MountItem{Kind: driver.ItemShader, ID: n.id, Payload: fx.withFrames()})
 	}

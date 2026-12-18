@@ -285,6 +285,23 @@ func (sn *shaderNode) withFrames() *driver.Shader {
 	return withShaderFrames(sn.sent, &sn.frames)
 }
 
+// shaderFramesStale reports whether one of d's images needs a new copy of its pixels, which withShaderFrames would make.
+func shaderFramesStale(d *driver.Shader, frames []pixelFrame) bool {
+	if d == nil {
+		return false
+	}
+	for i, img := range d.Images {
+		var f pixelFrame
+		if i < len(frames) {
+			f = frames[i]
+		}
+		if f.stale(img) {
+			return true
+		}
+	}
+	return false
+}
+
 func withShaderFrames(d *driver.Shader, frames *[]pixelFrame) *driver.Shader {
 	if d == nil || !slices.ContainsFunc(d.Images, func(img ImageSource) bool { return img.Pixels != nil }) {
 		*frames = nil

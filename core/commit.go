@@ -1423,7 +1423,8 @@ func (t *Tree) emitParts(n *node) bool {
 			t.refuseImage(n, &c.Source, &im.refused, n.h.loadError)
 			t.refuseImage(n, &c.Placeholder, &im.refusedPlaceholder, n.h.loadError)
 		}
-		if first || !c.Same(im.sent) {
+		// A view first mounted copies its pixels even in the background, so the platform has its config.
+		if (first || !c.Same(im.sent)) && (first || !t.holdPixels(im.frame.stale(c.Source))) {
 			im.sent = c
 			c.Source.Pixels = im.frame.of(c.Source)
 			add(driver.MountItem{Kind: driver.ItemImage, ID: n.id, Payload: &c})
@@ -1437,12 +1438,12 @@ func (t *Tree) emitParts(n *node) bool {
 				StatusBarTranslucent: m.Android.StatusBarTranslucent}})
 		}
 	case n.canvas != nil:
-		if cn := n.canvas; cn.fresh && cn.drawing != nil {
+		if cn := n.canvas; cn.fresh && cn.drawing != nil && !t.holdPixels(drawingFramesStale(cn.drawing, cn.frames)) {
 			cn.fresh = false
 			add(driver.MountItem{Kind: driver.ItemCanvas, ID: n.id, Drawing: cn.scaled(cn.withFrames(cn.drawing.Painted(&cn.paint, cn.color)))})
 		}
 	case n.shader != nil:
-		if sn := n.shader; sn.fresh {
+		if sn := n.shader; sn.fresh && !t.holdPixels(shaderFramesStale(sn.sent, sn.frames)) {
 			sn.fresh = false
 			add(driver.MountItem{Kind: driver.ItemShader, ID: n.id, Payload: sn.withFrames()})
 		}

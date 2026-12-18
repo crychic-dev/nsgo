@@ -38,8 +38,10 @@ type Tree struct {
 	root *Scope
 	// env is a window's own environment (Scope.Env); the first tree's is
 	// the graph's. reported is the platform's last report of it, and reportedLocale its locale for DevTools' agent, which reads it from another goroutine (devtools.Surface.Locale).
-	env            *Env
-	reported       Environment
+	env      *Env
+	reported Environment
+	// pixelsHeld is whether a view held back a new copy of an app's pixels while the surface was in the background (holdPixels).
+	pixelsHeld     bool
 	reportedLocale atomic.Pointer[string]
 	// id numbers an opened surface's tree, 0 the first's; window is its
 	// handle, closed set once it is gone.
@@ -1349,8 +1351,9 @@ func (t *Tree) SetEnvironment(env Environment) {
 	if e.safe.GetUntracked() != safe || e.headers != headers {
 		t.markLayout(t.view)
 	}
-	// Resolving and emitting read parts of the environment directly, such as an image's scale.
-	if environmentNeedsFullRound(previous, env) {
+	// Resolving and emitting read parts of the environment directly, such as an image's scale; views that held back pixels send their latest version once the surface shows.
+	if environmentNeedsFullRound(previous, env) || t.pixelsHeld && env.Lifecycle != LifecycleBackground {
+		t.pixelsHeld = false
 		t.markAll()
 	}
 	t.recordDevWindowState(env)

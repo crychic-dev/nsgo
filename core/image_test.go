@@ -857,3 +857,60 @@ func TestImageStillFuncSwitchesInPlace(t *testing.T) {
 		t.Fatalf("toggled ImageConfig = %+v, want Still=false", cfg)
 	}
 }
+
+func TestBackgroundSurfacesHoldPixelCopies(t *testing.T) {
+	prog := MustCompileShader(testShader)
+	frame := image.NewRGBA(image.Rect(0, 0, 4, 2))
+	fillPixels(frame, 10)
+	var version *Signal[uint64]
+	h := newHost(t, Size{Width: 200, Height: 300}, func(cx *Scope) Node {
+		version = NewSignal(cx, uint64(1))
+		src := func() ImageSource { return ImageSource{Pixels: frame, Version: version.Get()} }
+		return View{Children: []Node{
+			Image{TestID: "frame", SourceFunc: src},
+			Canvas{Style: Style{Height: Pt(40)}, Draw: func(d *Drawing, size Size) { d.DrawImageIn(src(), 0, 0, 10, 10) }},
+			Shader{Program: prog, Style: Style{Height: Pt(40)}, ImagesFunc: func() []ImageSource { return []ImageSource{src()} }},
+		}}
+	})
+	sent := func(b *driver.MountBatch) (image, canvas, shader *image.RGBA) {
+		for _, it := range b.Items {
+			switch it.Kind {
+			case driver.ItemImage:
+				image = it.Payload.(*driver.ImageConfig).Source.Pixels
+			case driver.ItemCanvas:
+				for i := range it.Drawing.Ops {
+					if op := &it.Drawing.Ops[i]; op.Kind == driver.DrawImage {
+						canvas = it.Drawing.Image(op).Pixels
+					}
+				}
+			case driver.ItemShader:
+				shader = it.Payload.(*driver.Shader).Images[0].Pixels
+			}
+		}
+		return
+	}
+	if im, cv, sh := sent(h.commit()); im == nil || cv == nil || sh == nil {
+		t.Fatalf("first commit sent image %v, canvas %v, shader %v, want a copy in each", im != nil, cv != nil, sh != nil)
+	}
+	env := h.tree.reported
+	env.Lifecycle = LifecycleBackground
+	h.tree.SetEnvironment(env)
+	h.commit()
+	// A hidden or minimized window copies none of the versions the app writes.
+	for v := uint64(2); v <= 4; v++ {
+		fillPixels(frame, byte(10*v))
+		version.Set(v)
+		if im, cv, sh := sent(h.commit()); im != nil || cv != nil || sh != nil {
+			t.Fatalf("version %d in the background sent image %v, canvas %v, shader %v, want no copy", v, im != nil, cv != nil, sh != nil)
+		}
+	}
+	env.Lifecycle = LifecycleActive
+	h.tree.SetEnvironment(env)
+	im, cv, sh := sent(h.commit())
+	if im == nil || cv == nil || sh == nil || im.Pix[0] != 40 || cv.Pix[0] != 40 || sh.Pix[0] != 40 {
+		t.Fatalf("showing again sent image %v, canvas %v, shader %v, want a copy of version 4 in each", im, cv, sh)
+	}
+	if im, cv, sh := sent(h.commit()); im != nil || cv != nil || sh != nil {
+		t.Fatal("the latest version was sent twice")
+	}
+}
