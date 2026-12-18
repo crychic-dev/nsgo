@@ -114,8 +114,14 @@ func (m partMeta) compatibleWith(h imageload.Header) bool {
 	return true
 }
 
-// SourceStall is how long a source may send no bytes before Download leaves it for the next one; the last source is left to the caller's context.
+// SourceStall is how long a source may take to send StallBytes before Download leaves it for the next one, so that one sending a byte now and then is left as one sending nothing is; the last source is left to the caller's context.
 var SourceStall = 30 * time.Second
+
+// StallBytes is how many bytes a source other than the last must send in each SourceStall.
+const StallBytes = 64 << 10
+
+// errTooLarge is the cause a fetch ends with once a source sends more bytes than the manifest says the package has.
+var errTooLarge = errors.New("updater: the source sent more bytes than the package has")
 
 // Download streams an update package over HTTPS (rejecting HTTPS-to-HTTP
 // redirects) to a partial file in dir from each of its sources in turn
@@ -290,7 +296,7 @@ func download(ctx context.Context, update driver.Update, dir string, progress fu
 	return "", errors.Join(errs...)
 }
 
-// downloadFrom reads the rest of the package at partName from source, which last says is the last source to try, and verifies it. A source other than the last that sends nothing for SourceStall is left. Bytes that fail verification are removed; when they were resumed, source is asked once more for the whole package.
+// downloadFrom reads the rest of the package at partName from source, which last says is the last source to try, and verifies it. A source other than the last that sends less than StallBytes in a SourceStall is left, and one that sends more bytes than the package has is left at once, its bytes removed. Bytes that fail verification are removed; when they were resumed, source is asked once more for the whole package.
 func downloadFrom(ctx context.Context, source *url.URL, last bool, dir, partName, metaName string, update driver.Update, inspect bool, report imageload.Progress) (Verified, error) {
 	if !last {
 		var stop func()
@@ -303,6 +309,9 @@ func downloadFrom(ctx context.Context, source *url.URL, last bool, dir, partName
 		existing = 0
 	}
 	resumed, err := fetchToFile(ctx, source, dir, partName, metaName, existing, update.Size, report)
+	if errors.Is(err, errTooLarge) {
+		removePart(partName, metaName)
+	}
 	if err != nil {
 		return Verified{}, err
 	}
@@ -315,7 +324,7 @@ func downloadFrom(ctx context.Context, source *url.URL, last bool, dir, partName
 		return Verified{}, err
 	}
 	// Resumed bytes failed verification, as bytes another source or another version of the file sent would: read the whole package again.
-	if _, err := fetchFullToFile(ctx, source, partName, metaName, report); err != nil {
+	if _, err := fetchFullToFile(ctx, source, partName, metaName, update.Size, report); err != nil {
 		return Verified{}, err
 	}
 	verified, err = verifyFile(partName, update, inspect)
@@ -326,13 +335,21 @@ func downloadFrom(ctx context.Context, source *url.URL, last bool, dir, partName
 	return verified, nil
 }
 
-// stallGuard cancels ctx's child once report has not been called for SourceStall.
+// stallGuard cancels ctx's child once report has not counted StallBytes more in a SourceStall.
 func stallGuard(ctx context.Context, report imageload.Progress) (context.Context, imageload.Progress, func()) {
 	ctx, cancel := context.WithCancelCause(ctx)
-	stalled := errors.New("updater: the source sent nothing for " + SourceStall.String())
+	stalled := fmt.Errorf("updater: the source sent less than %d bytes in %v", StallBytes, SourceStall)
 	timer := time.AfterFunc(SourceStall, func() { cancel(stalled) })
+	var mu sync.Mutex
+	mark := int64(0)
 	guarded := func(loaded, total int64) {
-		timer.Reset(SourceStall)
+		mu.Lock()
+		// A count that falls back is a new answer, which counts from its own start.
+		if loaded < mark || loaded-mark >= StallBytes {
+			mark = loaded
+			timer.Reset(SourceStall)
+		}
+		mu.Unlock()
 		if report != nil {
 			report(loaded, total)
 		}
@@ -430,7 +447,24 @@ func writePartMeta(metaName string, m partMeta) {
 	_ = os.WriteFile(metaName, data, 0o600)
 }
 
-func doFetch(ctx context.Context, startURL *url.URL, headers imageload.Header, dst string, report imageload.Progress) (resp *imageload.Response, wroteToFile bool, err error) {
+// doFetch reads startURL, following https redirects, to dst when the transport streams to a file, failing with errTooLarge once an answer carries more than limit bytes.
+func doFetch(ctx context.Context, startURL *url.URL, headers imageload.Header, dst string, limit int64, report imageload.Progress) (resp *imageload.Response, wroteToFile bool, err error) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	capped := func(loaded, total int64) {
+		if limit > 0 && loaded > limit {
+			cancel(errTooLarge)
+			return
+		}
+		if report != nil {
+			report(loaded, total)
+		}
+	}
+	defer func() {
+		if context.Cause(ctx) == errTooLarge || err == nil && resp != nil && !wroteToFile && limit > 0 && int64(len(resp.Body)) > limit {
+			err = errTooLarge
+		}
+	}()
 	var lastResp *imageload.Response
 	resp, _, err = imageload.FollowHTTPSRedirects(ctx, startURL, func(ctx context.Context, cur *url.URL) (*imageload.Response, error) {
 		wroteToFile = false
@@ -440,17 +474,17 @@ func doFetch(ctx context.Context, startURL *url.URL, headers imageload.Header, d
 		switch {
 		case driver.UpdateHTTP() != nil:
 			wroteToFile = true
-			r, e = getToFile(ctx, driver.UpdateHTTP(), cur.String(), headers, dst, report)
+			r, e = getToFile(ctx, driver.UpdateHTTP(), cur.String(), headers, dst, capped)
 		case imageload.HTTPToFileNoRedirect != nil:
 			wroteToFile = true
-			r, e = imageload.HTTPToFileNoRedirect(ctx, cur.String(), headers, dst, report)
+			r, e = imageload.HTTPToFileNoRedirect(ctx, cur.String(), headers, dst, capped)
 		case imageload.HTTPToFile != nil:
 			wroteToFile = true
-			r, e = imageload.HTTPToFile(ctx, cur.String(), headers, dst, report)
+			r, e = imageload.HTTPToFile(ctx, cur.String(), headers, dst, capped)
 		case imageload.HTTPNoRedirect != nil:
-			r, e = imageload.HTTPNoRedirect(ctx, cur.String(), headers, report)
+			r, e = imageload.HTTPNoRedirect(ctx, cur.String(), headers, capped)
 		default:
-			r, e = imageload.HTTP(ctx, cur.String(), headers, report)
+			r, e = imageload.HTTP(ctx, cur.String(), headers, capped)
 		}
 		if r != nil {
 			lastResp = r
@@ -465,7 +499,7 @@ func doFetch(ctx context.Context, startURL *url.URL, headers imageload.Header, d
 
 func fetchToFile(ctx context.Context, startURL *url.URL, dir, partName, metaName string, existing, expectedTotal int64, report imageload.Progress) (bool, error) {
 	if existing <= 0 {
-		return fetchFullToFile(ctx, startURL, partName, metaName, report)
+		return fetchFullToFile(ctx, startURL, partName, metaName, expectedTotal, report)
 	}
 
 	source := startURL.String()
@@ -510,8 +544,12 @@ func fetchToFile(ctx context.Context, startURL *url.URL, dir, partName, metaName
 		report(existing+loaded, 0)
 	}
 
-	resp, wroteToFile, err := doFetch(ctx, startURL, headers, chunkName, resumeReport)
+	// A source that ignores Range answers with the whole package, so an answer may carry as many bytes as the package has, but no more.
+	resp, wroteToFile, err := doFetch(ctx, startURL, headers, chunkName, expectedTotal, resumeReport)
 	if err != nil {
+		if errors.Is(err, errTooLarge) {
+			return false, fmt.Errorf("updater: download: %w", err)
+		}
 		if wroteToFile && resp != nil {
 			switch resp.Status {
 			case 206:
@@ -539,13 +577,13 @@ func fetchToFile(ctx context.Context, startURL *url.URL, dir, partName, metaName
 		start, end, total, ok := parseContentRange(resp.Header.Get("Content-Range"))
 		if !ok || start != existing || (expectedTotal > 0 && total > 0 && total != expectedTotal) || !meta.compatibleWith(resp.Header) {
 			removePart(partName, metaName)
-			return fetchFullToFile(ctx, startURL, partName, metaName, report)
+			return fetchFullToFile(ctx, startURL, partName, metaName, expectedTotal, report)
 		}
 		wantChunk := end - start + 1
 		if wroteToFile {
 			if readPartSize(chunkName) != wantChunk {
 				removePart(partName, metaName)
-				return fetchFullToFile(ctx, startURL, partName, metaName, report)
+				return fetchFullToFile(ctx, startURL, partName, metaName, expectedTotal, report)
 			}
 			if err := appendFile(partName, chunkName); err != nil {
 				return false, fmt.Errorf("updater: append download: %w", err)
@@ -553,7 +591,7 @@ func fetchToFile(ctx context.Context, startURL *url.URL, dir, partName, metaName
 		} else {
 			if int64(len(resp.Body)) != wantChunk {
 				removePart(partName, metaName)
-				return fetchFullToFile(ctx, startURL, partName, metaName, report)
+				return fetchFullToFile(ctx, startURL, partName, metaName, expectedTotal, report)
 			}
 			if err := appendBytes(partName, resp.Body); err != nil {
 				return false, fmt.Errorf("updater: append download: %w", err)
@@ -584,7 +622,7 @@ func fetchToFile(ctx context.Context, startURL *url.URL, dir, partName, metaName
 
 	case 416:
 		removePart(partName, metaName)
-		return fetchFullToFile(ctx, startURL, partName, metaName, report)
+		return fetchFullToFile(ctx, startURL, partName, metaName, expectedTotal, report)
 
 	default:
 		if resp.Status == 404 || resp.Status == 410 {
@@ -594,12 +632,15 @@ func fetchToFile(ctx context.Context, startURL *url.URL, dir, partName, metaName
 	}
 }
 
-func fetchFullToFile(ctx context.Context, startURL *url.URL, partName, metaName string, report imageload.Progress) (bool, error) {
+// fetchFullToFile reads the whole package, of size bytes, from startURL to partName, keeping what a failed transfer sent for the next source to resume, unless it was more than size.
+func fetchFullToFile(ctx context.Context, startURL *url.URL, partName, metaName string, size int64, report imageload.Progress) (bool, error) {
 	source := startURL.String()
 	headers := imageload.Header{"Cache-Control": {"no-cache"}}
-	resp, wroteToFile, err := doFetch(ctx, startURL, headers, partName, report)
+	resp, wroteToFile, err := doFetch(ctx, startURL, headers, partName, size, report)
 	if err != nil {
-		if readPartSize(partName) > 0 {
+		if errors.Is(err, errTooLarge) {
+			removePart(partName, metaName)
+		} else if readPartSize(partName) > 0 {
 			if resp != nil {
 				writePartMeta(metaName, metaFromHeader(source, resp.Header))
 			}

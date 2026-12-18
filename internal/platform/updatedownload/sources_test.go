@@ -236,7 +236,7 @@ func TestDownloadLeavesAStalledSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	ForgetVerified(path)
-	if stalled == nil || !strings.Contains(stalled.Error(), "sent nothing") {
+	if stalled == nil || !strings.Contains(stalled.Error(), "sent less than") {
 		t.Errorf("the mirror ended with %v", stalled)
 	}
 	if d := time.Since(start); d > 5*time.Second {
@@ -295,5 +295,98 @@ func TestDownloadThroughTheAppsClient(t *testing.T) {
 	}
 	if _, err := Get(context.Background(), "https://example.com/big", 4); !errors.Is(err, imageload.ErrResponseTooLarge) {
 		t.Errorf("Get past its limit: %v", err)
+	}
+}
+
+// endless streams bytes to dst until ctx ends, as a source that never stops would, sending step bytes every pause; sent counts them, and ended is why ctx ended.
+func endless(step int, pause time.Duration, sent *int64, ended *error) func(context.Context, imageload.Header, string, imageload.Progress) (*imageload.Response, error) {
+	return func(ctx context.Context, _ imageload.Header, dst string, progress imageload.Progress) (*imageload.Response, error) {
+		f, err := os.Create(dst)
+		if err != nil {
+			return nil, err
+		}
+		defer f.Close()
+		chunk := bytes.Repeat([]byte("x"), step)
+		for range 100 {
+			if ctx.Err() != nil {
+				*ended = context.Cause(ctx)
+				return &imageload.Response{Status: 200}, *ended
+			}
+			if _, err := f.Write(chunk); err != nil {
+				return nil, err
+			}
+			*sent += int64(step)
+			progress(*sent, 0)
+			time.Sleep(pause)
+		}
+		return nil, errors.New("the source was never stopped")
+	}
+}
+
+// A source that sends more than the package's size is stopped there, its bytes removed, and the next source serves.
+func TestDownloadStopsASourceSendingMoreThanThePackage(t *testing.T) {
+	saveHTTPGlobals(t)
+	body := bytes.Repeat([]byte("package"), 1000)
+	u := updateFixture(t, pkgURL, body)
+	u.Sources = []string{sources[0], pkgURL}
+	var sent int64
+	var ended error
+	s := &sourceServer{serve: map[string]func(context.Context, imageload.Header, string, imageload.Progress) (*imageload.Response, error){
+		sources[0]: endless(4096, 0, &sent, &ended),
+		pkgURL:     whole(body, nil),
+	}}
+	s.install(t)
+	path, err := Download(context.Background(), u, privateStagingDir(t), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ForgetVerified(path)
+	if sent > int64(len(body))+4096 || !errors.Is(ended, errTooLarge) {
+		t.Errorf("the mirror sent %d bytes of a %d-byte package, ended by %v", sent, len(body), ended)
+	}
+
+	// As the last source, it fails the download, leaving no partial file behind.
+	sent = 0
+	u.Sources = []string{sources[0]}
+	dir := privateStagingDir(t)
+	if _, err := Download(context.Background(), u, dir, nil); !errors.Is(err, errTooLarge) {
+		t.Fatalf("Download = %v, want errTooLarge", err)
+	}
+	if sent > int64(len(body))+4096 {
+		t.Errorf("the source sent %d bytes of a %d-byte package", sent, len(body))
+	}
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		t.Errorf("left %s", e.Name())
+	}
+}
+
+// A source that sends a few bytes now and then is left for the next, as one that sends nothing is.
+func TestDownloadLeavesATricklingSource(t *testing.T) {
+	saveHTTPGlobals(t)
+	was := SourceStall
+	SourceStall = 100 * time.Millisecond
+	t.Cleanup(func() { SourceStall = was })
+	body := bytes.Repeat([]byte("package"), 1000)
+	u := updateFixture(t, pkgURL, body)
+	u.Sources = []string{sources[0], pkgURL}
+	var sent int64
+	var ended error
+	s := &sourceServer{serve: map[string]func(context.Context, imageload.Header, string, imageload.Progress) (*imageload.Response, error){
+		sources[0]: endless(1, 10*time.Millisecond, &sent, &ended),
+		pkgURL:     whole(body, nil),
+	}}
+	s.install(t)
+	start := time.Now()
+	path, err := Download(context.Background(), u, privateStagingDir(t), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ForgetVerified(path)
+	if !slices.Equal(s.urls(), []string{sources[0], pkgURL}) || ended == nil || !strings.Contains(ended.Error(), "sent less than") {
+		t.Errorf("asked %q, the mirror ended by %v", s.urls(), ended)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("took %v", d)
 	}
 }
