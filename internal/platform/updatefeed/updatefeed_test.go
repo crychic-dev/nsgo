@@ -226,7 +226,8 @@ func TestFindReadsThroughMirrors(t *testing.T) {
 	if got.Err != "" || got.Version != "11.0" {
 		t.Fatalf("Find = %+v", got)
 	}
-	if want := []string{m1 + manifestURL, m2 + manifestURL}; !slices.Equal(s.asked, want) {
+	// The origin is asked after the mirror that served, in case its manifest is newer.
+	if want := []string{m1 + manifestURL, m2 + manifestURL, manifestURL}; !slices.Equal(s.asked, want) {
 		t.Errorf("asked %q, want %q", s.asked, want)
 	}
 	if want := []string{m2 + pkg, m1 + pkg, pkg}; got.Download != pkg || !slices.Equal(got.Sources, want) {
@@ -245,7 +246,7 @@ func TestFindReadsThroughMirrors(t *testing.T) {
 	// The next check starts with the mirror that served.
 	s.asked = nil
 	next := Find(context.Background(), c, driver.UpdateRequest{Source: got.Source, Accepted: got.Accepted}, Android)
-	if next.Version != "11.0" || !slices.Equal(s.asked, []string{m2 + manifestURL}) {
+	if next.Version != "11.0" || !slices.Equal(s.asked, []string{m2 + manifestURL, manifestURL}) {
 		t.Errorf("next check: %+v, asked %q", next, s.asked)
 	}
 
