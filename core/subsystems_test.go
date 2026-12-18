@@ -144,6 +144,7 @@ var coreFileSubsystem = map[string]coreSubsystem{
 
 	// lifecycle: explicit resource lifetime, goroutine ownership, multi-window surfaces, app/host lifecycle.
 	"app.go":                 subLifecycle,
+	"app_linux.go":           subLifecycle,
 	"beyondwindow.go":        subLifecycle,
 	"crashreport.go":         subLifecycle,
 	"env.go":                 subLifecycle,

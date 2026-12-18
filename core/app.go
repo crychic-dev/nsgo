@@ -8,7 +8,7 @@ var appID, appName, appVersion, appBuild, appRelease, appURLSchemes string
 
 // AppInfo is the app's identity as nsgo.yaml gives it.
 type AppInfo struct {
-	// ID and Name are nsgo.yaml's id and name.
+	// ID and Name are nsgo.yaml's id and name. In a Flatpak, ID is the installed app's ID.
 	ID, Name string
 	// Version is nsgo.yaml's version, and Build the build's number:
 	// build_number, else Version. Both are "" where nsgo.yaml has none.
@@ -18,7 +18,7 @@ type AppInfo struct {
 	Development bool
 }
 
-// App returns the app's identity, which the nsgo tool builds into it.
+// App returns the running app’s identity.
 func App() AppInfo {
 	return AppInfo{ID: appID, Name: appName, Version: appVersion, Build: appBuild, Development: appRelease != "1"}
 }
