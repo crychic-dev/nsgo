@@ -51,7 +51,7 @@ func startUpdater(opts Options) {
 	}
 	legacyPreferences = readLegacyPreferences(objc.ID(apple.Class("NSUserDefaults")).Send(sel("standardUserDefaults")))
 	if c.Checks(false) {
-		apple.EnableHTTPToFile()
+		apple.EnableUpdateHTTP()
 		updatedownload.Enable()
 	}
 }

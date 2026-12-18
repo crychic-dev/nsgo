@@ -15,21 +15,28 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
 
-var httpOnce sync.Once
+var httpOnce, cacheOnce sync.Once
 
-// EnableHTTP installs URLSession as imageload's HTTP transport and configures
-// its disk cache on first use of images, audio, canvas images, custom cursors,
-// or menu icons, so apps without them do not link URLSession or imageload's cache.
+// EnableHTTP installs URLSession and configures imageload's disk cache on
+// first use of images, audio, canvas images, custom cursors or menu icons.
 func EnableHTTP(cacheDir string) {
+	cacheOnce.Do(func() {
+		enableHTTP()
+		if cacheDir != "" {
+			imageload.UseDiskCache(cacheDir)
+		}
+	})
+}
+
+// enableHTTP installs the in-memory transport without linking the image cache
+// into apps that only check for updates.
+func enableHTTP() {
 	httpOnce.Do(func() {
 		if imageload.HTTP == nil {
 			imageload.HTTP = httpGet
 		}
 		if imageload.HTTPNoRedirect == nil {
 			imageload.HTTPNoRedirect = httpGetNoRedirect
-		}
-		if cacheDir != "" {
-			imageload.UseDiskCache(cacheDir)
 		}
 	})
 }
@@ -40,7 +47,7 @@ var urlSession struct {
 	delegate objc.ID
 }
 
-// fileSession is EnableHTTPToFile's URLSession, the same as session's but without its bound on a fetch's whole duration, which a large update's download may exceed while it keeps receiving.
+// fileSession is EnableUpdateHTTP's URLSession for downloads, the same as session's but without its bound on a fetch's whole duration, which a large update's download may exceed while it keeps receiving.
 var fileSession struct {
 	sync.Once
 	id objc.ID
@@ -48,9 +55,11 @@ var fileSession struct {
 
 var httpFileOnce sync.Once
 
-// EnableHTTPToFile installs URLSession as imageload's HTTPToFile and HTTPToFileNoRedirect, which stream a response's body to a file, for the macOS updater's downloads.
-func EnableHTTPToFile() {
+// EnableUpdateHTTP installs URLSession for reading manifests and release
+// notes into memory and streaming update packages to a file.
+func EnableUpdateHTTP() {
 	httpFileOnce.Do(func() {
+		enableHTTP()
 		if imageload.HTTPToFile == nil {
 			imageload.HTTPToFile = httpGetToFile
 		}

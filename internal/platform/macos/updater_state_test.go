@@ -3,8 +3,13 @@
 package macos
 
 import (
+	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"os/exec"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,8 +18,71 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
+	"github.com/nsgo-dev/nsgo/internal/platform/updatefeed"
 	"github.com/nsgo-dev/nsgo/internal/platform/updates"
+	"github.com/nsgo-dev/nsgo/internal/updatemanifest"
+	"github.com/nsgo-dev/nsgo/updater/updatekey"
 )
+
+func TestUpdaterReadsManifestWithoutMedia(t *testing.T) {
+	// URLSession is installed once per process. No earlier test may have
+	// loaded an image or played a sound before the updater starts.
+	const child = "NSGO_TEST_UPDATER_WITHOUT_MEDIA"
+	if os.Getenv(child) != "1" {
+		cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^"+t.Name()+"$", "-test.timeout=30s")
+		cmd.Env = append(os.Environ(), child+"=1")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("updater alone: %v\n%s", err, out)
+		}
+		return
+	}
+
+	key, err := updatekey.Generate(updatekey.Ed25519)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := updatemanifest.Manifest{Name: "Hello", Releases: []updatemanifest.Release{{
+		Version: "2.0", Build: "2", Published: time.Unix(1700000000, 0).UTC(),
+		Targets: map[string][]updatemanifest.Package{
+			"macos_universal": {{URL: "Hello.dmg", Kind: updatemanifest.DMG, Size: 7, SHA256: strings.Repeat("05", 32)}},
+		},
+	}}}
+	body, err := m.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := updatemanifest.Sign(body, nil, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/nsgo-update.yaml" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write(data)
+	}))
+	defer srv.Close()
+
+	c := updates.Config{App: "Hello", Version: "1.0", Build: "1", Channel: "direct", Target: "macos_universal",
+		Manifest: "https://example.invalid/nsgo-update.yaml", ManifestKey: key.Public().String(), Action: driver.UpdateActionReplace}
+	onMain(func() { startUpdater(Options{Updates: c}) })
+
+	// Keep the feed's HTTPS checks and use the installed URLSession client,
+	// changing only its destination so the test needs no trusted certificate.
+	if get := imageload.HTTPNoRedirect; get != nil {
+		imageload.HTTPNoRedirect = func(ctx context.Context, url string, h imageload.Header, p imageload.Progress) (*imageload.Response, error) {
+			return get(ctx, strings.Replace(url, "https://example.invalid", srv.URL, 1), h, p)
+		}
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	got := updatefeed.Find(ctx, c, driver.UpdateRequest{}, updatefeed.Mac(c))
+	if got.Err != "" || got.Version != "2.0" || got.Download != "https://example.invalid/Hello.dmg" {
+		t.Fatalf("manifest check = %+v", got)
+	}
+}
 
 // Sparkle's choices are read from real user defaults, a suite of the test's own that it removes again.
 func TestReadLegacyPreferences(t *testing.T) {
