@@ -10,7 +10,9 @@ TEXT textdrawglyphrun<>(SB),NOSPLIT|NOFRAME,$0
 	MOVD	R2, R4
 	FMOVD	F0, R2
 	FMOVD	F1, R3
-	MOVD	·textDrawGlyphRunTarget(SB), R16
+	// A direct global load clobbers callee-saved R27 before NewCallback can save it.
+	MOVD	$·textDrawGlyphRunTarget(SB), R16
+	MOVD	(R16), R16
 	JMP	(R16)
 
 GLOBL	·textDrawGlyphRunThunkAddr(SB), NOPTR, $8
