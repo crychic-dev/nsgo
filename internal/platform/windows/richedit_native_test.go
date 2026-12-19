@@ -4,6 +4,7 @@ package windows
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -642,5 +643,70 @@ func TestRichEditFirstLineMatchesTextBaseline(t *testing.T) {
 	if singleTop < padTop || singleBottom > padTop+32 {
 		t.Errorf("single-line Input ink [%.2f..%.2f] escaped its 32 pt content box [%.2f..%.2f]",
 			singleTop, singleBottom, padTop, padTop+32)
+	}
+}
+
+// RichEdit can place the insertion point on the exclusive right edge
+// of an empty right-aligned field and after its last character (#5063).
+func TestRichEditCaretAtRightEdge(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	if !richEditAvailable() {
+		t.Skip("msftedit.dll windowless RichEdit unavailable on this architecture")
+	}
+	const title = "nsgo-richedit-end-caret"
+	hwnd := startApp(t, title, func(cx *core.Scope) core.Node {
+		return core.View{
+			Style: core.Style{Padding: core.All(16), Background: core.RGB(0xeeeeee)},
+			Children: []core.Node{core.Input{
+				AutoFocus: true, NoAutoCorrect: true, OnFocus: func() { cx.SetTitle(title + "|focused") },
+				Style: core.Style{
+					Width: core.Pt(240), Height: core.Pt(32), TextAlign: core.TextAlignEnd,
+					Background: core.RGB(0xffffff), Color: core.RGB(0), CaretColor: core.RGB(0xff00ff),
+				},
+			}},
+		}
+	}, 272, 64)
+	waitForTitle(t, hwnd, title+"|focused", 5*time.Second)
+
+	for _, text := range []string{"", "1234567890"} {
+		var left, right int
+		onMain(t, hwnd, func(w *window) {
+			in := w.focusedField()
+			if in == nil || in.re == nil {
+				t.Error("missing focused RichEdit field")
+				return
+			}
+			if text != "" {
+				in.insertText(text)
+			}
+			if in.model.text != text {
+				t.Errorf("field contains %q, want %q", in.model.text, text)
+			}
+			// Hold the visible phase while capturing the client area.
+			killTimer.Call(hwnd, caretTimer)
+			in.caretOn = true
+			right = int(w.px(16 + 240))
+			left = right - int(math.Ceil(float64(caretWidth())*w.scale))
+			w.redrawAll()
+			w.paint()
+		})
+		img, err := captureClient(hwnd)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rightmost := -1
+		for y := range img.Bounds().Dy() {
+			for x := range img.Bounds().Dx() {
+				c := img.RGBAAt(x, y)
+				if c.R > 160 && c.B > 160 && c.G < 100 {
+					rightmost = max(rightmost, x)
+				}
+			}
+		}
+		if rightmost < left || rightmost >= right {
+			t.Errorf("text %q: rightmost caret pixel at x=%d, want [%d,%d)", text, rightmost, left, right)
+		}
 	}
 }
