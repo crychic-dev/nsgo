@@ -65,9 +65,19 @@ func (n *Nav[R]) Pop(count int) {
 	if count <= 0 {
 		return
 	}
-	n.entries.Update(func(es []navEntry[R]) []navEntry[R] {
+	n.edit(func(es []navEntry[R]) []navEntry[R] {
 		return es[:max(len(es)-count, min(len(es), 1))]
 	})
+}
+
+// edit sets the routes to what change, which only takes routes away,
+// leaves of them, and only when it took one: a pop at the root or a
+// removal matching nothing reruns no reader of Routes.
+func (n *Nav[R]) edit(change func([]navEntry[R]) []navEntry[R]) {
+	es := n.entries.GetUntracked()
+	if out := change(es); len(out) != len(es) {
+		n.entries.Set(out)
+	}
 }
 
 // PopToRoot keeps only the first route.
@@ -111,7 +121,7 @@ func (n *Nav[R]) SetRoutesKeeping(same func(a, b R) bool, routes ...R) {
 
 // Remove takes away the routes match reports, with their pages.
 func (n *Nav[R]) Remove(match func(R) bool) {
-	n.entries.Update(func(es []navEntry[R]) []navEntry[R] {
+	n.edit(func(es []navEntry[R]) []navEntry[R] {
 		out := es[:0:0]
 		for _, e := range es {
 			if !match(e.route) {
@@ -143,7 +153,7 @@ func (n *Nav[R]) Stack(style core.Style, page func(cx *core.Scope, route R, dept
 }
 
 func (n *Nav[R]) remove(key int) {
-	n.entries.Update(func(es []navEntry[R]) []navEntry[R] {
+	n.edit(func(es []navEntry[R]) []navEntry[R] {
 		out := es[:0:0]
 		for _, e := range es {
 			if e.key != key {
