@@ -2535,9 +2535,13 @@ func delimiterFlanking(src string, start, end int, ch byte) (canOpen, canClose b
 	afterSpace := unicode.IsSpace(after)
 	beforePunct := isUnicodePunct(before)
 	afterPunct := isUnicodePunct(after)
+	beforeNonCJKPunct := beforePunct && !isCJKPunct(before)
+	afterNonCJKPunct := afterPunct && !isCJKPunct(after)
+	beforeCJK := isCJK(before)
+	afterCJK := isCJK(after)
 
-	leftFlanking := !afterSpace && (!afterPunct || beforeSpace || beforePunct)
-	rightFlanking := !beforeSpace && (!beforePunct || afterSpace || afterPunct)
+	leftFlanking := !afterSpace && (!afterNonCJKPunct || beforeSpace || beforePunct || beforeCJK)
+	rightFlanking := !beforeSpace && (!beforeNonCJKPunct || afterSpace || afterPunct || afterCJK)
 
 	if ch == '_' {
 		canOpen = leftFlanking && (!rightFlanking || beforePunct)
@@ -2591,6 +2595,38 @@ func isASCIIPunct(c byte) bool {
 
 func isUnicodePunct(r rune) bool {
 	return unicode.IsPunct(r) || unicode.IsSymbol(r)
+}
+
+// isCJKPunct reports unambiguous CJK, fullwidth, or halfwidth CJK punctuation, excluding General Punctuation (U+2000..U+206F) so Western curly quotes and dashes keep strict CommonMark flanking.
+func isCJKPunct(r rune) bool {
+	if r < 0x3000 || !isUnicodePunct(r) {
+		return false
+	}
+	return (r >= 0x3001 && r <= 0x303F) ||
+		r == 0x30A0 ||
+		r == 0x30FB ||
+		(r >= 0xFE10 && r <= 0xFE1F) ||
+		(r >= 0xFE30 && r <= 0xFE6F) ||
+		(r >= 0xFF01 && r <= 0xFF65) ||
+		(r >= 0xFFE0 && r <= 0xFFE6)
+}
+
+func isCJK(r rune) bool {
+	if r < 0x1100 {
+		return false
+	}
+	if isCJKPunct(r) || unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul, unicode.Bopomofo, unicode.Yi) {
+		return true
+	}
+	return (r >= 0x3005 && r <= 0x3007) ||
+		(r >= 0x3031 && r <= 0x3035) ||
+		r == 0x30FC ||
+		(r >= 0x3190 && r <= 0x319F) ||
+		(r >= 0x31C0 && r <= 0x31EF) ||
+		(r >= 0x3200 && r <= 0x33FF) ||
+		(r >= 0xFF10 && r <= 0xFF19) ||
+		(r >= 0xFF21 && r <= 0xFF3A) ||
+		(r >= 0xFF41 && r <= 0xFF5A)
 }
 
 func isASCIILetter(c byte) bool {

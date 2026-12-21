@@ -698,3 +698,233 @@ func TestFencedCodeInfoTab(t *testing.T) {
 		t.Fatalf("tabbed extension fence = %#v, want Custom chart meta=bar", doc.Blocks)
 	}
 }
+
+func TestCJKFriendlyEmphasisFlanking(t *testing.T) {
+	cases := []struct {
+		name      string
+		src       string
+		streaming bool
+		want      []Block
+	}{
+		{
+			name: "cjk-colon-inside-bold",
+			src:  "**验证：**通过",
+			want: []Block{Paragraph{Content: []Inline{Strong{Content: []Inline{Text{"验证："}}}, Text{"通过"}}}},
+		},
+		{
+			name: "cjk-period-inside-bold",
+			src:  "**结论。**下一步",
+			want: []Block{Paragraph{Content: []Inline{Strong{Content: []Inline{Text{"结论。"}}}, Text{"下一步"}}}},
+		},
+		{
+			name: "cjk-punct-inside-ascii-outside",
+			src:  "**验证：**OK",
+			want: []Block{Paragraph{Content: []Inline{Strong{Content: []Inline{Text{"验证："}}}, Text{"OK"}}}},
+		},
+		{
+			name: "ascii-punct-inside-cjk-outside",
+			src:  "**foo:**通过",
+			want: []Block{Paragraph{Content: []Inline{Strong{Content: []Inline{Text{"foo:"}}}, Text{"通过"}}}},
+		},
+		{
+			name: "cjk-parens-around-bold",
+			src:  "中文**（重点）**说明",
+			want: []Block{Paragraph{Content: []Inline{Text{"中文"}, Strong{Content: []Inline{Text{"（重点）"}}}, Text{"说明"}}}},
+		},
+		{
+			name: "ascii-alnum-before-cjk-parens-bold",
+			src:  "v2**（推荐）**说明",
+			want: []Block{Paragraph{Content: []Inline{Text{"v2"}, Strong{Content: []Inline{Text{"（推荐）"}}}, Text{"说明"}}}},
+		},
+		{
+			name: "ascii-parens-between-cjk",
+			src:  "查看**(重要)**说明",
+			want: []Block{Paragraph{Content: []Inline{Text{"查看"}, Strong{Content: []Inline{Text{"(重要)"}}}, Text{"说明"}}}},
+		},
+		{
+			name: "curly-quotes-between-cjk",
+			src:  "这是**“重要”**内容",
+			want: []Block{Paragraph{Content: []Inline{Text{"这是"}, Strong{Content: []Inline{Text{"“重要”"}}}, Text{"内容"}}}},
+		},
+		{
+			name: "cpp-followed-by-cjk",
+			src:  "**C++**语言",
+			want: []Block{Paragraph{Content: []Inline{Strong{Content: []Inline{Text{"C++"}}}, Text{"语言"}}}},
+		},
+		{
+			name: "multiple-cjk-bold-runs",
+			src:  "**A：**B，**C：**D",
+			want: []Block{Paragraph{Content: []Inline{
+				Strong{Content: []Inline{Text{"A："}}},
+				Text{"B，"},
+				Strong{Content: []Inline{Text{"C："}}},
+				Text{"D"},
+			}}},
+		},
+		{
+			name: "cjk-italic",
+			src:  "*验证：*通过",
+			want: []Block{Paragraph{Content: []Inline{Emphasis{Content: []Inline{Text{"验证："}}}, Text{"通过"}}}},
+		},
+		{
+			name: "cjk-bold-italic",
+			src:  "***验证：***通过",
+			want: []Block{Paragraph{Content: []Inline{Emphasis{Content: []Inline{Strong{Content: []Inline{Text{"验证："}}}}}, Text{"通过"}}}},
+		},
+		{
+			name: "cjk-strikethrough",
+			src:  "~~验证：~~通过",
+			want: []Block{Paragraph{Content: []Inline{Strikethrough{Content: []Inline{Text{"验证："}}}, Text{"通过"}}}},
+		},
+		{
+			name: "cjk-strikethrough-parens",
+			src:  "中文~~（旧）~~新",
+			want: []Block{Paragraph{Content: []Inline{Text{"中文"}, Strikethrough{Content: []Inline{Text{"（旧）"}}}, Text{"新"}}}},
+		},
+		{
+			name: "japanese-brackets-and-katakana-middle-dot",
+			src:  "**「重要」**です、**テスト・**確認",
+			want: []Block{Paragraph{Content: []Inline{
+				Strong{Content: []Inline{Text{"「重要」"}}},
+				Text{"です、"},
+				Strong{Content: []Inline{Text{"テスト・"}}},
+				Text{"確認"},
+			}}},
+		},
+		{
+			name: "korean-hangul",
+			src:  "**확인:**통과",
+			want: []Block{Paragraph{Content: []Inline{Strong{Content: []Inline{Text{"확인:"}}}, Text{"통과"}}}},
+		},
+		{
+			name: "heading-list-table-link-contexts",
+			src:  "# **验证：**标题\n\n- **列表：**项\n\n| 列 |\n|---|\n| **表：**值 |\n\n[**验证：**通过](https://example.com)",
+			want: []Block{
+				Heading{Level: 1, Anchor: "验证标题", Content: []Inline{Strong{Content: []Inline{Text{"验证："}}}, Text{"标题"}}},
+				List{Items: []ListItem{{Children: []Block{Paragraph{Content: []Inline{Strong{Content: []Inline{Text{"列表："}}}, Text{"项"}}}}}}},
+				Table{
+					Align: []ColumnAlign{AlignNone},
+					Head:  []TableCell{{Content: []Inline{Text{"列"}}}},
+					Rows:  [][]TableCell{{{Content: []Inline{Strong{Content: []Inline{Text{"表："}}}, Text{"值"}}}}},
+				},
+				Paragraph{Content: []Inline{Link{URL: "https://example.com", Content: []Inline{Strong{Content: []Inline{Text{"验证："}}}, Text{"通过"}}}}},
+			},
+		},
+		{
+			name:      "streaming-cjk-bold",
+			src:       "**验证：**通",
+			streaming: true,
+			want:      []Block{Paragraph{Content: []Inline{Strong{Content: []Inline{Text{"验证："}}}, Text{"通"}}}},
+		},
+		// Whitespace, underscore, and General Punctuation boundaries that stay literal.
+		{
+			name: "space-before-closer-stays-literal",
+			src:  "**验证： **通过",
+			want: []Block{Paragraph{Content: []Inline{Text{"**验证： **通过"}}}},
+		},
+		{
+			name: "space-after-opener-stays-literal",
+			src:  "** 验证：**通过",
+			want: []Block{Paragraph{Content: []Inline{Text{"** 验证：**通过"}}}},
+		},
+		{
+			name: "ideographic-space-stays-literal",
+			src:  "**\u3000验证**",
+			want: []Block{Paragraph{Content: []Inline{Text{"**\u3000验证**"}}}},
+		},
+		{
+			name: "cjk-spaced-stars-stay-literal",
+			src:  "甲 * 乙 * 丙",
+			want: []Block{Paragraph{Content: []Inline{Text{"甲 * 乙 * 丙"}}}},
+		},
+		{
+			name: "underscore-intraword-with-cjk-stays-literal",
+			src:  "中文_foo_bar",
+			want: []Block{Paragraph{Content: []Inline{Text{"中文_foo_bar"}}}},
+		},
+		{
+			name: "underscore-cjk-punct-intraword-stays-literal",
+			src:  "_验证：_通过",
+			want: []Block{Paragraph{Content: []Inline{Text{"_验证：_通过"}}}},
+		},
+		{
+			name: "underscore-cjk-parens-intraword-stays-literal",
+			src:  "中文_（重点）_说明",
+			want: []Block{Paragraph{Content: []Inline{Text{"中文_（重点）_说明"}}}},
+		},
+		{
+			name: "curly-quotes-before-ascii-stays-literal",
+			src:  "**“重要”**OK",
+			want: []Block{Paragraph{Content: []Inline{Text{"**“重要”**OK"}}}},
+		},
+		// Pure ASCII / Western CommonMark lock-in cases.
+		{
+			name: "ascii-colon-inside-no-space-stays-literal",
+			src:  "**foo:**bar",
+			want: []Block{Paragraph{Content: []Inline{Text{"**foo:**bar"}}}},
+		},
+		{
+			name: "ascii-tilde-colon-inside-no-space-stays-literal",
+			src:  "~~foo:~~bar",
+			want: []Block{Paragraph{Content: []Inline{Text{"~~foo:~~bar"}}}},
+		},
+		{
+			name: "ascii-parens-italic-stays-literal",
+			src:  "a*(b)*c",
+			want: []Block{Paragraph{Content: []Inline{Text{"a*(b)*c"}}}},
+		},
+		{
+			name: "ascii-parens-bold-stays-literal",
+			src:  "a**(b)**c",
+			want: []Block{Paragraph{Content: []Inline{Text{"a**(b)**c"}}}},
+		},
+		{
+			name: "ascii-snake-case-stays-literal",
+			src:  "foo_bar_baz",
+			want: []Block{Paragraph{Content: []Inline{Text{"foo_bar_baz"}}}},
+		},
+		{
+			name: "ascii-double-underscore-intraword-stays-literal",
+			src:  "foo__bar__baz",
+			want: []Block{Paragraph{Content: []Inline{Text{"foo__bar__baz"}}}},
+		},
+		{
+			name: "ascii-straight-quotes-intraword-stays-literal",
+			src:  `foo**"bar"**baz`,
+			want: []Block{Paragraph{Content: []Inline{Text{`foo**"bar"**baz`}}}},
+		},
+		{
+			name: "western-curly-quotes-intraword-stays-literal",
+			src:  "foo**“bar”**baz",
+			want: []Block{Paragraph{Content: []Inline{Text{"foo**“bar”**baz"}}}},
+		},
+		{
+			name: "ascii-isolated-stars-stay-literal",
+			src:  "a * b * c\n\na** **b\n\n**foo **bar",
+			want: []Block{
+				Paragraph{Content: []Inline{Text{"a * b * c"}}},
+				Paragraph{Content: []Inline{Text{"a** **b"}}},
+				Paragraph{Content: []Inline{Text{"**foo **bar"}}},
+			},
+		},
+		{
+			name: "ascii-colon-inside-with-space-is-bold",
+			src:  "**foo:** bar",
+			want: []Block{Paragraph{Content: []Inline{Strong{Content: []Inline{Text{"foo:"}}}, Text{" bar"}}}},
+		},
+		{
+			name: "ascii-star-intraword-is-italic",
+			src:  "foo*bar*baz",
+			want: []Block{Paragraph{Content: []Inline{Text{"foo"}, Emphasis{Content: []Inline{Text{"bar"}}}, Text{"baz"}}}},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			doc := ParseWith(tc.src, Options{Streaming: tc.streaming})
+			if !reflect.DeepEqual(doc.Blocks, tc.want) {
+				t.Errorf("ParseWith(%q, streaming=%v)\n got %#v\nwant %#v", tc.src, tc.streaming, doc.Blocks, tc.want)
+			}
+		})
+	}
+}

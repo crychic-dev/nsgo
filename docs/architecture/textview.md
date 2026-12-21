@@ -25,6 +25,7 @@ Highlighting is its own package because chroma's lexers add about 4.5 MB to a bi
 - A pair of single dollars stays prose unless its TeX, one space dropped inside each end, neither starts nor ends with a space and no digit follows it, so prices stay text.
 - TeX's own `\(…\)` and `\[…\]` are rewritten as dollars before parsing, outside code, as NSH's `latex.rs` does.
 - Escapes and character references in text resolve as goldmark's HTML output resolves them.
+- Emphasis and strikethrough flanking relaxes CommonMark's punctuation restriction for unambiguous CJK characters and punctuation, while keeping strict CommonMark rules for ASCII and Western text and for `_` intraword delimiters.
 - HTML inside reads as `ParseHTML` reads it.
 - An HTML block that opens an element a later block closes (`<details>`, Markdown, `</details>`) holds the Markdown between them. So does a formatting tag in a paragraph (`<b>x *y*</b>`), as gpui-kit pairs them.
 - Other paired tags read as one HTML fragment from the source between them.
