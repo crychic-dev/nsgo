@@ -220,6 +220,8 @@ func TestHTMLImageLengths(t *testing.T) {
 	checkHTML(t, `<img src="a.png" width="10" style="width: 50px; height: 20px">`,
 		p(Image{Src: "a.png", Width: core.Pt(10), Height: core.Pt(20)}))
 	checkHTML(t, `<img src="a.png" width="auto" height="2em">`, p(Image{Src: "a.png"}))
+	checkHTML(t, `<img data-mx-emoticon src="mxc://a/b" class="x" height="32">`,
+		p(Image{Src: "mxc://a/b", Height: core.Pt(32), Attributes: map[string]string{"data-mx-emoticon": ""}}))
 	checkHTML(t, `<p>Avatars <img src="a.png" alt="A" width="32" height="32" /> and <img src="b.png" width="32" height="32"> here.</p>`,
 		p(Text{"Avatars "}, Image{Src: "a.png", Alt: "A", Width: core.Pt(32), Height: core.Pt(32)}, Text{" and "},
 			Image{Src: "b.png", Width: core.Pt(32), Height: core.Pt(32)}, Text{" here."}))

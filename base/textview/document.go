@@ -285,9 +285,11 @@ type Link struct {
 
 // Image is an image: its URL, the text that describes it and its title.
 // Width and Height are the size it asks for; unset is its natural size.
+// Attributes are its HTML data-* attributes, which are the app's.
 type Image struct {
 	Src, Alt, Title string
 	Width, Height   core.Length
+	Attributes      map[string]string
 }
 
 // Break is a hard line break.

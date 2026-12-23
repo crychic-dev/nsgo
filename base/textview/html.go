@@ -551,6 +551,7 @@ func (r *htmlReader) inlineNode(n *html.Node, out []Inline, depth int) []Inline 
 			im.Alt, _ = attr(n, "alt")
 			im.Title, _ = attr(n, "title")
 			im.Width, im.Height = imageLength(n, "width"), imageLength(n, "height")
+			im.Attributes = dataAttributes(n)
 			return append(out, im)
 		}
 		if alt, ok := attr(n, "alt"); ok {
@@ -1042,20 +1043,27 @@ func markColor(n *html.Node) core.Color {
 	return 0
 }
 
-// spanOf returns the span of a <span> or <font> without its content: its
-// colors from a <font>'s color attribute, else its style's color, and its
-// style's background-color, and its data-* attributes, which are the
-// app's. It reports whether the element gives any of them.
-func spanOf(n *html.Node) (Span, bool) {
-	var s Span
+// dataAttributes returns n's data-* attributes, which are the app's, or nil
+// when it has none.
+func dataAttributes(n *html.Node) map[string]string {
+	var out map[string]string
 	for _, a := range n.Attr {
 		if a.Namespace == "" && strings.HasPrefix(a.Key, "data-") {
-			if s.Attributes == nil {
-				s.Attributes = map[string]string{}
+			if out == nil {
+				out = map[string]string{}
 			}
-			s.Attributes[a.Key] = a.Val
+			out[a.Key] = a.Val
 		}
 	}
+	return out
+}
+
+// spanOf returns the span of a <span> or <font> without its content: its
+// colors from a <font>'s color attribute, else its style's color, and its
+// style's background-color, and its data-* attributes. It reports whether
+// the element gives any of them.
+func spanOf(n *html.Node) (Span, bool) {
+	s := Span{Attributes: dataAttributes(n)}
 	if n.Data == "font" {
 		if v, ok := attr(n, "color"); ok {
 			s.Color, _ = parseCSSColor(v)
