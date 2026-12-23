@@ -4431,6 +4431,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             removeCallbacks(selectLater);
             selectLater = null;
         }
+        selectingTouch = false;
         if (selection == null) return;
         selection.clear();
         selection = null;
@@ -5226,6 +5227,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 }
                 break;
             }
+            case Protocol.ITEM_CLEAR_TEXT_SELECTION:
+                clearSelection();
+                break;
             case Protocol.ITEM_SCROLL_TO: {
                 float x = in.readFloat(), y = in.readFloat();
                 boolean animated = Protocol.flag(in.readUnsignedByte(), 0);

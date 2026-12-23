@@ -2135,6 +2135,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 	editCommandCap := s.protocolFeatures.Load()&featEditCommand != 0
 	popupMenuCap := s.protocolFeatures.Load()&featPopupMenu != 0
 	commitCompositionCap := s.protocolFeatures.Load()&featCommitComposition != 0
+	clearTextSelectionCap := s.protocolFeatures.Load()&featClearTextSelection != 0
 	outsideBatch := func(it driver.MountItem) bool {
 		return it.Kind == driver.ItemRevealFile || it.Kind == driver.ItemTrashFile ||
 			it.Kind == driver.ItemOpenDirectory || it.Kind == driver.ItemReleaseDirectory ||
@@ -2142,7 +2143,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 			it.Kind == driver.ItemDiskSpace || it.Kind == driver.ItemDiscovery ||
 			it.Kind == driver.ItemNowPlaying || it.Kind == driver.ItemAgeRange ||
 			it.Kind == driver.ItemPurchase || it.Kind == driver.ItemTrimMemory ||
-			it.Kind == driver.ItemClearTextSelection ||
+			it.Kind == driver.ItemClearTextSelection && !clearTextSelectionCap ||
 			it.Kind == driver.ItemInsertText && !insertTextCap ||
 			it.Kind == driver.ItemEditCommand && !editCommandCap ||
 			it.Kind == driver.ItemPopupMenu && !popupMenuCap ||

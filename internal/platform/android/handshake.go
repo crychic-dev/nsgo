@@ -51,6 +51,8 @@ const (
 	featImageDecode uint64 = 1 << 16
 	// featDecoders marks a runtime that reads extDecoders and answers with msgDecodersReply; without it core.CanPlayMedia answers MediaMaybe and core.MediaDecoders names nothing.
 	featDecoders uint64 = 1 << 17
+	// featClearTextSelection marks a runtime that reads ITEM_CLEAR_TEXT_SELECTION in mount batches (NsgoView.clearSelection).
+	featClearTextSelection uint64 = 1 << 18
 
 	supportedProtocolFeatures uint64 = featExtendedMessages |
 		featBulkTransfer |
@@ -69,7 +71,8 @@ const (
 		featCommitComposition |
 		featSelectionHighlight |
 		featImageDecode |
-		featDecoders
+		featDecoders |
+		featClearTextSelection
 )
 
 // errIncompatibleProtocol wraps protocol version negotiation failures so callers
@@ -197,7 +200,7 @@ func negotiateHandshake(localVersion, localMinVersion uint32, localFeatures uint
 	features := localFeatures & req.Features
 	if negotiated < 2 {
 		// Legacy v1 protocol does not negotiate v2 multi-surface, checkpoint, text batch, clipboard, app shortcuts, video frame, insert-text, edit-command, asset-pack, popup-menu, commit-composition, selection-highlight, image decode or decoder list extensions.
-		features &^= featMultiSurface | featGenerationFencing | featProcessChannel | featNativeCheckpoint | featTextBatch | featClipboard | featAppShortcuts | featVideoFrames | featInsertText | featEditCommand | featAssetPacks | featPopupMenu | featCommitComposition | featSelectionHighlight | featImageDecode | featDecoders
+		features &^= featMultiSurface | featGenerationFencing | featProcessChannel | featNativeCheckpoint | featTextBatch | featClipboard | featAppShortcuts | featVideoFrames | featInsertText | featEditCommand | featAssetPacks | featPopupMenu | featCommitComposition | featSelectionHighlight | featImageDecode | featDecoders | featClearTextSelection
 	}
 	reply.Status = handshakeAccepted
 	reply.NegotiatedVersion = negotiated

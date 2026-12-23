@@ -59,6 +59,7 @@ func TestEditCommandProtocolMatchesDriver(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, want := range map[string]int{
+		"ITEM_CLEAR_TEXT_SELECTION": int(driver.ItemClearTextSelection),
 		"ITEM_EDIT_COMMAND": int(driver.ItemEditCommand), "ITEM_COMMIT_COMPOSITION": int(driver.ItemCommitComposition),
 		"EDIT_CUT": int(driver.EditCut), "EDIT_COPY": int(driver.EditCopy), "EDIT_PASTE": int(driver.EditPaste),
 		"EDIT_SELECT_ALL": int(driver.EditSelectAll), "EDIT_UNDO": int(driver.EditUndo), "EDIT_REDO": int(driver.EditRedo),
@@ -76,7 +77,7 @@ func TestEditCommandProtocolMatchesDriver(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, item := range []string{"ITEM_EDIT_COMMAND", "ITEM_COMMIT_COMPOSITION"} {
+	for _, item := range []string{"ITEM_CLEAR_TEXT_SELECTION", "ITEM_EDIT_COMMAND", "ITEM_COMMIT_COMPOSITION"} {
 		if !strings.Contains(string(viewBytes), "case Protocol."+item+":") {
 			t.Fatalf("NsgoView.java does not handle Protocol.%s", item)
 		}

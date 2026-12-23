@@ -371,11 +371,13 @@ final class Protocol {
     static final long FEAT_IMAGE_DECODE = 1L << 16;
     /** Reads EXT_DECODERS and answers with DECODERS_REPLY (featDecoders in handshake.go). */
     static final long FEAT_DECODERS = 1L << 17;
+    /** Reads ITEM_CLEAR_TEXT_SELECTION in mount batches (featClearTextSelection in handshake.go). */
+    static final long FEAT_CLEAR_TEXT_SELECTION = 1L << 18;
     static final long SUPPORTED_FEATURES = FEAT_EXTENDED_MESSAGES | FEAT_BULK_TRANSFER | FEAT_MULTI_SURFACE
             | FEAT_GENERATION_FENCING | FEAT_PROCESS_CHANNEL | FEAT_NATIVE_CHECKPOINT | FEAT_TEXT_BATCH | FEAT_CLIPBOARD
             | FEAT_APP_SHORTCUTS | FEAT_VIDEO_FRAMES | FEAT_INSERT_TEXT | FEAT_EDIT_COMMAND | FEAT_ASSET_PACKS
             | FEAT_POPUP_MENU | FEAT_COMMIT_COMPOSITION | FEAT_SELECTION_HIGHLIGHT | FEAT_IMAGE_DECODE
-            | FEAT_DECODERS;
+            | FEAT_DECODERS | FEAT_CLEAR_TEXT_SELECTION;
 
     /** Decoded Go reply to ENGINE_HANDSHAKE (EXT_ENGINE_HANDSHAKE payload after the sub-kind byte). */
     static final class HandshakeReply {
@@ -951,6 +953,7 @@ final class Protocol {
     static final int ITEM_EDIT_MENU = 126;
     static final int ITEM_CAPTURE = 132;
     static final int ITEM_SAVE_PHOTO = 136;
+    static final int ITEM_CLEAR_TEXT_SELECTION = 142;
     static final int ITEM_INSERT_TEXT = 144;
     static final int ITEM_EDIT_COMMAND = 147;
     static final int ITEM_COMMIT_COMPOSITION = 150;
