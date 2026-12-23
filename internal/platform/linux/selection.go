@@ -411,12 +411,13 @@ func (w *window) touchSelectDown(at driver.Point) (took bool) {
 			return true
 		}
 		// Keep the selection alive through pointerDown when tapping an overlay
-		// action button (such as a floating Copy pill) outside the selection's
-		// own ancestor chain so its OnPress can read and clear the selection.
-		if pt := w.pressTarget(at); pt != nil && !w.isSelectionAncestor(pt) {
+		// action button (such as a floating Copy pill) so its OnPress can read
+		// and clear the selection.
+		if pt := w.pressTarget(at); pt != nil && w.inOverlay(pt) {
 			return false
 		}
 		w.clearSelection()
+		return true
 	}
 	if w.hitEvent(at, driver.EventLongPress) != nil {
 		return false
@@ -439,13 +440,14 @@ func (w *window) touchSelectDown(at driver.Point) (took bool) {
 	return false
 }
 
-func (w *window) isSelectionAncestor(v *view) bool {
-	if w.selecting == nil || v == nil {
+func (w *window) inOverlay(v *view) bool {
+	root := w.view(w.root)
+	if root == nil || len(root.children) < 2 || v == nil {
 		return false
 	}
-	for cur := w.view(w.selecting.Area); cur != nil; cur = cur.parent {
-		if cur == v {
-			return true
+	for cur := v; cur != nil; cur = cur.parent {
+		if cur.parent == root {
+			return cur != root.children[0]
 		}
 	}
 	return false

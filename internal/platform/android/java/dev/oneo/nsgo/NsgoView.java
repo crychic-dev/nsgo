@@ -4317,7 +4317,10 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         float x = e.getX(), y = e.getY();
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN: {
-                if (selection != null && !selection.onHandle(x, y)) clearSelection();
+                if (selection != null && !selection.onHandle(x, y)) {
+                    clearSelection();
+                    return true;
+                }
                 View area = selection == null ? areaAt(x, y) : null;
                 if (area == null) return false;
                 selectDownX = x;
