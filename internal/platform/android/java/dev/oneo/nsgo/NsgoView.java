@@ -5098,7 +5098,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 TextCache.Layout layout = engine.text.show(surface, laid);
                 n.laid = laid;
                 int x = px(in.readFloat()), y = px(in.readFloat());
-                ((TextNode) n.view).setLayout(layout != null ? layout.value : null, x, y,
+                TextNode tn = (TextNode) n.view;
+                tn.linkRanges = layout != null ? layout.linkRanges : null;
+                tn.setLayout(layout != null ? layout.value : null, x, y,
                         layout != null ? layout.clip : 0, layout != null ? layout.shadow : null);
                 describe(n);
                 break;
@@ -8898,6 +8900,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         view.setOnTouchListener(press || longPress || downUp ? (v, e) -> {
             if (v instanceof Group && !((Group) v).ownTouch()) return false;
             int action = e.getActionMasked();
+            if (v instanceof TextNode && action == MotionEvent.ACTION_DOWN && !((TextNode) v).takesTouchAt(e.getX(), e.getY())) {
+                return false;
+            }
             if (action == MotionEvent.ACTION_DOWN) {
                 pressedAt(n, e);
                 n.touching = true;

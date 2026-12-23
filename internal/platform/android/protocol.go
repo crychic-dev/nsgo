@@ -1649,9 +1649,9 @@ func writeTextPrepare(w *writer, t *driver.AttributedText, surface uint32) {
 	for _, sp := range t.Spans {
 		writeDecoration(w, &sp.Style)
 	}
-	// Last, one byte per span saying whether it is hidden: the payload is length-framed, so a runtime that predates them stops before these and draws every span.
+	// Last, one byte per span saying whether it is hidden or a link: the payload is length-framed, so a runtime that predates them stops before these and draws every span.
 	for _, sp := range t.Spans {
-		w.flags(sp.Hidden)
+		w.flags(sp.Hidden, sp.Link)
 	}
 	// A first-line indent follows them only when there is one, so a runtime that predates it reads every other text unchanged.
 	if t.Style.Indent > 0 {

@@ -606,6 +606,8 @@ final class Text {
         final BackgroundInset top, bottom;
         /** Whether the span is hidden in place, which TEXT_PREPARE sends after the decorations, one byte per span; false from a Go side that predates it. */
         boolean hidden;
+        /** Whether the span is a pressable link (bit 1 of the per-span flags byte). */
+        boolean link;
 
         Span(DataInputStream in, float density) throws IOException {
             start = in.readInt();
@@ -702,6 +704,8 @@ final class Text {
         private final boolean attached, justify, keepAll;
         private final TextDirectionHeuristic direction;
         private final Shadow shadow;
+        /** UTF-8 [start, end) pairs for pressable link spans, or null when none. */
+        private final int[] linkRanges;
         /** The first line of each paragraph's indent in pixels, 0 for none. */
         private final int indent;
 
@@ -780,6 +784,28 @@ final class Text {
             this.maxLines = maxLines;
             this.ellipsize = ellipsize;
             this.attached = !attachments.isEmpty();
+            int linkCount = 0;
+            for (Span span : spans) {
+                if (span.link && span.end > span.start) linkCount++;
+            }
+            if (linkCount > 0) {
+                int[] ranges = new int[linkCount * 2];
+                int k = 0;
+                for (Span span : spans) {
+                    if (span.link && span.end > span.start) {
+                        ranges[k++] = span.start;
+                        ranges[k++] = span.end;
+                    }
+                }
+                this.linkRanges = ranges;
+            } else {
+                this.linkRanges = null;
+            }
+        }
+
+        /** UTF-8 [start, end) pairs for pressable link spans, or null when none. */
+        int[] linkRanges() {
+            return linkRanges;
         }
 
         /** The shadow behind the glyphs and drawn decorations, or null for none. */

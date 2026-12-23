@@ -274,9 +274,13 @@ final class TextCache {
         style.readDecoration(in, density);
         for (int i = 0; i < spanCount; i++) spans.get(i).style.readDecoration(in, density);
         int suffix = scoped ? Integer.BYTES : 0;
-        // Each span's hidden flag follows the decorations, so a runtime that predates it reads the rest unchanged; with none sent, every span is visible.
+        // Each span's hidden/link flags follow the decorations, so a runtime that predates them reads the rest unchanged.
         for (int i = 0; i < spanCount; i++) {
-            if (in.available() > suffix) spans.get(i).hidden = Protocol.flag(in.readUnsignedByte(), 0);
+            if (in.available() > suffix) {
+                int flags = in.readUnsignedByte();
+                spans.get(i).hidden = Protocol.flag(flags, 0);
+                spans.get(i).link = Protocol.flag(flags, 1);
+            }
         }
         // A first-line indent in points comes last, only when the text has one.
         float indent = in.available() >= suffix + Float.BYTES ? in.readFloat() * density : 0;
@@ -340,6 +344,7 @@ final class TextCache {
         final float density;
         final int clip;
         final Text.Shadow shadow;
+        final int[] linkRanges;
         final boolean legacy;
         boolean shown; // under its Surface's lock
 
@@ -348,6 +353,7 @@ final class TextCache {
             density = text.density;
             clip = text.value.clipLines();
             shadow = text.value.shadow();
+            linkRanges = text.value.linkRanges();
             legacy = text.legacy;
         }
     }

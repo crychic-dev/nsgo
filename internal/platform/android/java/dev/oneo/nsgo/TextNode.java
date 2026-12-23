@@ -39,6 +39,8 @@ class TextNode extends BoundedLayout {
     private int clipLines;
     /** The text shadow behind glyphs and drawn decorations, or null for none. */
     private Text.Shadow shadow;
+    /** UTF-8 [start, end) pairs for pressable link spans, or null when none. */
+    int[] linkRanges;
     /** Whether the current layout's ink reaches past this view's bounds. */
     private boolean overflows;
     /** Where the last touch went down, NaN once a press has used it. */
@@ -206,10 +208,31 @@ class TextNode extends BoundedLayout {
         invalidate();
     }
 
+    /**
+     * Whether a press at (tx, ty) belongs to this TextNode: always true when the
+     * text has no link spans, or only on a link span when it does (matching
+     * driver.PressesAt so presses on surrounding plain text fall through to
+     * enclosing views).
+     */
+    boolean takesTouchAt(float tx, float ty) {
+        int[] ranges = linkRanges;
+        if (ranges == null) return true;
+        int idx = indexAt(layout, clipLines, tx - x, ty - y);
+        if (idx < 0) return false;
+        for (int i = 0; i < ranges.length; i += 2) {
+            if (idx >= ranges[i] && idx < ranges[i + 1]) return true;
+        }
+        return false;
+    }
+
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         int action = e.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
+            if (!takesTouchAt(e.getX(), e.getY())) {
+                downX = Float.NaN;
+                return false;
+            }
             downX = e.getX();
             downY = e.getY();
         } else if (action == MotionEvent.ACTION_CANCEL) {
