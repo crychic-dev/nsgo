@@ -3062,6 +3062,7 @@ func touchesBegan(self objc.ID, cmd objc.SEL, touches, event objc.ID) {
 	touch := touches.Send(selAnyObject)
 	v.pressFrom = objc.Send[apple.CGPoint](touch, selLocationInView, objc.ID(0))
 	ev := v.pointer(driver.EventPressDown, touch, event)
+	ev.Pointer = touchPointerKind(objc.Send[int](touch, selType))
 	ev.Count = uint32(max(objc.Send[int](touch, sel("tapCount")), 1))
 	// A long press on a text's span is the span's.
 	ev.Index = v.indexAt(objc.Send[apple.CGPoint](touch, selLocationInView, self))

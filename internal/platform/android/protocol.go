@@ -1267,6 +1267,10 @@ func readEvent(r *reader, ids *eventIDs) (uint32, driver.Event, string, uint64) 
 		ev.ScreenPosition = ev.Page
 		ev.Pointer = driver.PointerTouch
 	}
+	switch ev.Kind {
+	case driver.EventPress, driver.EventPressDown, driver.EventPressUp, driver.EventLongPress:
+		ev.Pointer = driver.PointerTouch
+	}
 	if ev.Kind == driver.EventScreenInsets {
 		// A screen's insets come in the point (top, right) and size (bottom, left) slots.
 		ev.Insets = driver.Edges{Top: ev.Point.X, Right: ev.Point.Y, Bottom: ev.Size.Width, Left: ev.Size.Height}

@@ -4502,6 +4502,7 @@ func mouseDown(self objc.ID, cmd objc.SEL, event objc.ID) {
 	}
 	v.longFired.Store(false)
 	ev := v.pointer(driver.EventPressDown, event)
+	ev.Pointer = driver.PointerMouse
 	ev.Count = uint32(max(objc.Send[int](event, sel("clickCount")), 1))
 	// A long press on a text's span is the span's.
 	ev.Index = v.indexAt(v.windowPoint(eventLocation(event)))
