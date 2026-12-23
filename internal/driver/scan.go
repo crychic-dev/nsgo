@@ -36,8 +36,11 @@ func (r ScanRequest) Wants(k CodeKind) bool {
 	return slices.Contains(r.Kinds, k)
 }
 
-// ScannedCode is a code ItemScanCode read: its kind and the text it holds.
+// ScannedCode is a code ItemScanCode read: its kind, the text it holds, and a QR code's bytes.
 type ScannedCode struct {
 	Kind CodeKind
+	// Text is the code's text, empty for a code that holds no text, such as binary data.
 	Text string
+	// Bytes are the data of a QR code's byte-mode segments, in order and exactly as encoded, which Text may not keep intact when they are binary: nil for other kinds, for a QR code without byte-mode segments, and on the web, whose BarcodeDetector reads text only.
+	Bytes []byte
 }

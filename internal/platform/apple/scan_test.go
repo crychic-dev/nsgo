@@ -3,6 +3,7 @@
 package apple
 
 import (
+	"bytes"
 	"slices"
 	"sync"
 	"testing"
@@ -33,6 +34,8 @@ func TestMetadataTypesOfAScan(t *testing.T) {
 type metadataSample struct {
 	kind driver.CodeKind
 	text string
+	// payload is a QR code's error-corrected data codewords, of version 1.
+	payload []byte
 }
 
 var metadataSamples = map[objc.ID]metadataSample{}
@@ -49,6 +52,21 @@ var metadataSampleClass = sync.OnceValue(func() objc.Class {
 			}
 			return 0
 		},
+	}, {
+		// The sample stands for its own CIQRCodeDescriptor.
+		Cmd: sel("descriptor"),
+		Fn:  func(self objc.ID, _ objc.SEL) objc.ID { return self },
+	}, {
+		Cmd: sel("errorCorrectedPayload"),
+		Fn: func(self objc.ID, _ objc.SEL) objc.ID {
+			if p := metadataSamples[self].payload; p != nil {
+				return NSData(p)
+			}
+			return 0
+		},
+	}, {
+		Cmd: sel("symbolVersion"),
+		Fn:  func(objc.ID, objc.SEL) int { return 1 },
 	}})
 })
 
@@ -68,11 +86,33 @@ func TestCodeFromMetadataReadsTheFirstRequestedText(t *testing.T) {
 			o.Send(sel("release"))
 		}
 		code := CodeFromMetadata(objects, driver.ScanRequest{})
-		if code == nil || *code != (driver.ScannedCode{Kind: driver.CodeQR, Text: "first"}) {
+		if code == nil || code.Kind != driver.CodeQR || code.Text != "first" || code.Bytes != nil {
 			t.Fatalf("code = %+v, want the first text QR code", code)
 		}
 		if code := CodeFromMetadata(objects, driver.ScanRequest{Kinds: []driver.CodeKind{driver.CodeEAN8}}); code != nil {
 			t.Fatalf("EAN-8 scan found %+v", code)
+		}
+	})
+}
+
+func TestCodeFromMetadataReadsAQRCodesBytes(t *testing.T) {
+	data := []byte("MATRIX\x02\x00\xff")
+	// A byte segment of data, then a terminator.
+	payload := append([]byte{0x40 | byte(len(data))>>4, byte(len(data)) << 4}, make([]byte, len(data)+1)...)
+	for i, b := range data {
+		payload[1+i] |= b >> 4
+		payload[2+i] |= b << 4
+	}
+	withPool(func() {
+		objects := objc.ID(Class("NSMutableArray")).Send(sel("array"))
+		o := objc.ID(metadataSampleClass()).Send(sel("new"))
+		metadataSamples[o] = metadataSample{kind: driver.CodeQR, payload: payload}
+		defer delete(metadataSamples, o)
+		objects.Send(sel("addObject:"), o)
+		o.Send(sel("release"))
+		code := CodeFromMetadata(objects, driver.ScanRequest{})
+		if code == nil || code.Text != "" || !bytes.Equal(code.Bytes, data) {
+			t.Fatalf("code = %+v, want the binary QR code's bytes", code)
 		}
 	})
 }

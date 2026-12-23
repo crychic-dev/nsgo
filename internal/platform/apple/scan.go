@@ -8,6 +8,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/qrpayload"
 )
 
 // metadataTypes are AVFoundation's AVMetadataObjectType values of each kind of code driver.ScanRequest asks for; an UPC-A code reads as an EAN-13 with a leading 0.
@@ -169,7 +170,7 @@ func NewScanCapture(device objc.ID, r driver.ScanRequest) (session, output objc.
 	return session, output, ""
 }
 
-// CodeFromMetadata returns the first requested code with a text value.
+// CodeFromMetadata returns the first requested code with a text value or, for a QR code, byte-mode data.
 func CodeFromMetadata(objects objc.ID, r driver.ScanRequest) *driver.ScannedCode {
 	var code *driver.ScannedCode
 	ForEach(objects, func(o objc.ID) {
@@ -177,12 +178,33 @@ func CodeFromMetadata(objects objc.ID, r driver.ScanRequest) *driver.ScannedCode
 			return
 		}
 		kind, ok := MetadataKind(GoString(o.Send(sel("type"))))
-		text := o.Send(sel("stringValue"))
-		if ok && r.Wants(kind) && text != 0 {
-			code = &driver.ScannedCode{Kind: kind, Text: GoString(text)}
+		if !ok || !r.Wants(kind) {
+			return
+		}
+		c := driver.ScannedCode{Kind: kind}
+		if text := o.Send(sel("stringValue")); text != 0 {
+			c.Text = GoString(text)
+		}
+		if kind == driver.CodeQR {
+			c.Bytes = qrBytes(o)
+		}
+		if c.Text != "" || c.Bytes != nil {
+			code = &c
 		}
 	})
 	return code
+}
+
+// qrBytes returns the byte-mode data of o, an AVMetadataMachineReadableCodeObject of a QR code, from its CIQRCodeDescriptor, as stringValue is nil for binary data.
+func qrBytes(o objc.ID) []byte {
+	if !objc.Send[bool](o, sel("respondsToSelector:"), sel("descriptor")) {
+		return nil
+	}
+	d := o.Send(sel("descriptor"))
+	if d == 0 || !objc.Send[bool](d, sel("respondsToSelector:"), sel("errorCorrectedPayload")) {
+		return nil
+	}
+	return qrpayload.Bytes(Bytes(d.Send(sel("errorCorrectedPayload"))), objc.Send[int](d, sel("symbolVersion")))
 }
 
 // NewPhotoCapture configures a session to take photos with device, for macOS's TakePhoto, which shows the scanner's camera. The caller owns the returned session and photo output.

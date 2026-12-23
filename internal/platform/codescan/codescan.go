@@ -102,36 +102,43 @@ func Decode(lum []byte, width, height int, r driver.ScanRequest) *driver.Scanned
 		if !r.Wants(k) || readers[k] == nil {
 			continue
 		}
-		if text, ok := read(readers[k](), lum, width, height, hints); ok {
-			return &driver.ScannedCode{Kind: k, Text: text}
+		if code := read(readers[k](), k, lum, width, height, hints); code != nil {
+			return code
 		}
 		if linear[k] {
 			if turned == nil {
 				turned = turn(lum, width, height)
 			}
-			if text, ok := read(readers[k](), turned, height, width, hints); ok {
-				return &driver.ScannedCode{Kind: k, Text: text}
+			if code := read(readers[k](), k, turned, height, width, hints); code != nil {
+				return code
 			}
 		}
 	}
 	return nil
 }
 
-// read reads one code with reader from a frame of luminance lum.
-func read(reader gozxing.Reader, lum []byte, width, height int, hints map[gozxing.DecodeHintType]any) (string, bool) {
+// read reads one code of kind k with reader from a frame of luminance lum; nil when it finds none.
+func read(reader gozxing.Reader, k driver.CodeKind, lum []byte, width, height int, hints map[gozxing.DecodeHintType]any) *driver.ScannedCode {
 	source, err := gozxing.NewPlanarYUVLuminanceSource(lum, width, height, 0, 0, width, height, false)
 	if err != nil {
-		return "", false
+		return nil
 	}
 	bmp, err := gozxing.NewBinaryBitmap(gozxing.NewHybridBinarizer(source))
 	if err != nil {
-		return "", false
+		return nil
 	}
 	result, err := reader.Decode(bmp, hints)
 	if err != nil {
-		return "", false
+		return nil
 	}
-	return result.GetText(), true
+	code := &driver.ScannedCode{Kind: k, Text: result.GetText()}
+	if k == driver.CodeQR {
+		segments, _ := result.GetResultMetadata()[gozxing.ResultMetadataType_BYTE_SEGMENTS].([][]byte)
+		for _, s := range segments {
+			code.Bytes = append(code.Bytes, s...)
+		}
+	}
+	return code
 }
 
 // turn returns a frame of width by height pixels turned a quarter clockwise, height by width.

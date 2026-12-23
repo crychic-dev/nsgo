@@ -25,7 +25,7 @@ const (
 	CodeITF     = driver.CodeITF
 )
 
-// ScannedCode is a code ScanCode read: its kind and the text it holds.
+// ScannedCode is a code ScanCode read: its kind, the text it holds, and a QR code's bytes.
 type ScannedCode = driver.ScannedCode
 
 // ScanOptions say which codes ScanCode reads.

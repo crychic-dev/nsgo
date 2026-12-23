@@ -118,7 +118,7 @@ tvOS has no `UIImagePickerController`; `CanTakePhoto` is false and `TakePhoto` a
 
 ## Scanning a code
 
-`ScanCode` shows the camera and answers with the first code it reads of the kinds `ScanOptions.Kinds` asks for (a QR code alone by default), as `ItemScanCode` with a `ScanRequest`, answered by `EventPick` carrying a `*ScannedCode` (its kind and text), none when the user closes the scanner, and `Text` for a failure. It shares the picker's gate and the camera's permission. `Env.CanScanCode` says the platform shows a scanner; elsewhere `ScanCode` fails with `ErrNoScanner` without asking it. A code's binary data is not given, only its text.
+`ScanCode` shows the camera and answers with the first code it reads of the kinds `ScanOptions.Kinds` asks for (a QR code alone by default), as `ItemScanCode` with a `ScanRequest`, answered by `EventPick` carrying a `*ScannedCode` (its kind, text and a QR code's `Bytes`), none when the user closes the scanner, and `Text` for a failure. It shares the picker's gate and the camera's permission. `Env.CanScanCode` says the platform shows a scanner; elsewhere `ScanCode` fails with `ErrNoScanner` without asking it. `Bytes` holds a QR code's byte-mode data exactly, which binary payloads need as their text decodes them in a guessed character set or not at all: gozxing's byte segments on Android, Windows and Linux, and on macOS and iOS the `CIQRCodeDescriptor`'s `errorCorrectedPayload`, read by `internal/platform/qrpayload`. The web's `BarcodeDetector` reads text only.
 
 | Target | Scanner | Permission |
 | --- | --- | --- |

@@ -1,6 +1,7 @@
 package codescan
 
 import (
+	"bytes"
 	"image"
 	"testing"
 
@@ -126,5 +127,24 @@ func TestDecodeBGRAWithStrideAndDownscale(t *testing.T) {
 	// Truncated buffer returns nil cleanly.
 	if got := DecodeBGRA(bgra[:100], w, h, stride, driver.ScanRequest{}); got != nil {
 		t.Errorf("truncated BGRA decoded %+v", got)
+	}
+}
+
+func TestDecodeGivesAQRCodesBytes(t *testing.T) {
+	data := []byte("MATRIX\x02\x00\xff\x80\x1b binary")
+	// ISO-8859-1 maps each rune below 256 to the byte of its value.
+	runes := make([]rune, len(data))
+	for i, b := range data {
+		runes[i] = rune(b)
+	}
+	code, err := qrcode.NewQRCodeWriter().Encode(string(runes), gozxing.BarcodeFormat_QR_CODE, 240, 240, map[gozxing.EncodeHintType]any{
+		gozxing.EncodeHintType_CHARACTER_SET: "ISO-8859-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := Decode(frame(code, 640, 480, 200, 120), 640, 480, driver.ScanRequest{})
+	if got == nil || !bytes.Equal(got.Bytes, data) {
+		t.Fatalf("Decode = %+v, want the code's bytes %q", got, data)
 	}
 }
