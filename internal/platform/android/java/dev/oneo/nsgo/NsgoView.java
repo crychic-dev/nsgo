@@ -4384,37 +4384,18 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
      */
     private View areaAt(float x, float y) {
         if (rootView == null) return null;
-        List<View> under = new ArrayList<>();
-        int[] at = new int[2], self = new int[2];
-        getLocationInWindow(self);
-        View v = rootView;
-        while (v != null) {
-            under.add(v);
-            View next = null;
-            if (v instanceof ViewGroup) {
-                ViewGroup g = (ViewGroup) v;
-                for (int i = g.getChildCount() - 1; i >= 0; i--) {
-                    View c = g.getChildAt(i);
-                    if (c.getVisibility() != VISIBLE) continue;
-                    c.getLocationInWindow(at);
-                    float cx = x + self[0] - at[0], cy = y + self[1] - at[1];
-                    if (cx >= 0 && cy >= 0 && cx < c.getWidth() && cy < c.getHeight()) {
-                        next = c;
-                        break;
-                    }
-                }
-            }
-            v = next;
-        }
+        float[] p = intoChild(this, rootView, x, y);
+        if (p == null) return null;
+        Node hit = touchHit(rootView, p[0], p[1]);
+        if (hit == null) return null;
         View area = null;
         boolean taken = false;
-        for (int i = under.size() - 1; i >= 0; i--) {
-            View u = under.get(i);
-            Node n = byView.get(u);
+        for (View u = hit.view; u != null; u = u == rootView ? null : (u.getParent() instanceof View ? (View) u.getParent() : null)) {
             if (u instanceof EditText || u instanceof android.webkit.WebView) {
                 taken = true;
                 continue;
             }
+            Node n = byView.get(u);
             if (n == null) continue;
             // A link gives the entire TextNode a press handler. A tap still
             // reaches it, while selectTouch cancels it once selection starts.
