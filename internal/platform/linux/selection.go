@@ -328,9 +328,9 @@ func (w *window) clearSelection() {
 }
 
 const (
-	touchHandleRadius    driver.Points = 7
-	touchHandleStemWidth driver.Points = 2
-	touchHandleHitRadius               = 24.0
+	touchHandleSize      driver.Points = 20
+	touchHandleTipRadius float32       = 1
+	touchHandleHitRadius               = 32.0
 )
 
 func (w *window) cancelTouchSelect() { w.touchSelSeq++ }
@@ -364,10 +364,15 @@ func (w *window) touchSelectionHandles() (start, end driver.Bounds, ok bool) {
 	return start, end, okS && okE
 }
 
-func touchHandleCenter(caret driver.Bounds) driver.Point {
+func touchHandleCenter(h driver.SelectionHandle, caret driver.Bounds) driver.Point {
+	half := touchHandleSize / 2
+	x := caret.Origin.X + half
+	if h == driver.HandleStart {
+		x = caret.Origin.X - half
+	}
 	return driver.Point{
-		X: caret.Origin.X,
-		Y: caret.Origin.Y + caret.Size.Height + touchHandleRadius,
+		X: x,
+		Y: caret.Origin.Y + caret.Size.Height + half,
 	}
 }
 
@@ -376,7 +381,8 @@ func (w *window) hitTouchSelectionHandle(p driver.Point) (h driver.SelectionHand
 	if !has {
 		return 0, driver.Bounds{}, false
 	}
-	sc, ec := touchHandleCenter(start), touchHandleCenter(end)
+	sc := touchHandleCenter(driver.HandleStart, start)
+	ec := touchHandleCenter(driver.HandleEnd, end)
 	ds := math.Hypot(float64(p.X-sc.X), float64(p.Y-sc.Y))
 	de := math.Hypot(float64(p.X-ec.X), float64(p.Y-ec.Y))
 	if ds > touchHandleHitRadius && de > touchHandleHitRadius {
@@ -404,6 +410,12 @@ func (w *window) touchSelectDown(at driver.Point) (took bool) {
 			}
 			return true
 		}
+		// Keep the selection alive through pointerDown when tapping an overlay
+		// action button (such as a floating Copy pill) outside the selection's
+		// own ancestor chain so its OnPress can read and clear the selection.
+		if pt := w.pressTarget(at); pt != nil && !w.isSelectionAncestor(pt) {
+			return false
+		}
 		w.clearSelection()
 	}
 	if w.hitEvent(at, driver.EventLongPress) != nil {
@@ -424,6 +436,18 @@ func (w *window) touchSelectDown(at driver.Point) (took bool) {
 			w.selectTouchWord(area, at)
 		})
 	})
+	return false
+}
+
+func (w *window) isSelectionAncestor(v *view) bool {
+	if w.selecting == nil || v == nil {
+		return false
+	}
+	for cur := w.view(w.selecting.Area); cur != nil; cur = cur.parent {
+		if cur == v {
+			return true
+		}
+	}
 	return false
 }
 
@@ -507,25 +531,44 @@ func (w *window) snapshotSelectionHandles(snap uintptr) {
 		accent = driver.RGB(0x3584e4)
 	}
 	col := rgba(accent)
-	drawHandle := func(caret driver.Bounds) {
-		stem := grapheneRect{
-			x: float32(caret.Origin.X - touchHandleStemWidth/2),
-			y: float32(caret.Origin.Y),
-			w: float32(touchHandleStemWidth),
-			h: float32(caret.Size.Height + touchHandleRadius),
+	if len(w.selected) > 0 {
+		if sc := w.selected[0].viewProps().SelectionColor; sc != 0 {
+			r, g, b, _ := sc.Components()
+			col = gdkRGBA{float32(r), float32(g), float32(b), 1}
 		}
-		gtkSnapshotAppendColor(snap, &col, &stem)
-		d := float32(touchHandleRadius * 2)
-		cx := float32(caret.Origin.X - touchHandleRadius)
-		cy := float32(caret.Origin.Y + caret.Size.Height)
-		rr := roundedRect(cx, cy, d, d, float32(touchHandleRadius))
+	}
+	shadow := gdkRGBA{0, 0, 0, 0.30}
+	borderCol := gdkRGBA{1, 1, 1, 0.22}
+	if !env.Dark {
+		borderCol = gdkRGBA{0, 0, 0, 0.16}
+	}
+	d := float32(touchHandleSize)
+	r := d / 2
+	round := grapheneSize{r, r}
+	tip := grapheneSize{touchHandleTipRadius, touchHandleTipRadius}
+	drawHandle := func(h driver.SelectionHandle, caret driver.Bounds) {
+		x := float32(caret.Origin.X)
+		corners := [4]grapheneSize{tip, round, round, round}
+		if h == driver.HandleStart {
+			x = float32(caret.Origin.X - touchHandleSize)
+			corners = [4]grapheneSize{round, tip, round, round}
+		}
+		y := float32(caret.Origin.Y + caret.Size.Height)
+		rr := gskRoundedRect{
+			bounds: grapheneRect{x, y, d, d},
+			corner: corners,
+		}
+		gtkSnapshotAppendOutset(snap, &rr, &shadow, 0, 2, 0, 5)
 		gtkSnapshotPushRoundedClip(snap, &rr)
-		knob := grapheneRect{x: cx, y: cy, w: d, h: d}
+		knob := grapheneRect{x: x, y: y, w: d, h: d}
 		gtkSnapshotAppendColor(snap, &col, &knob)
 		gtkSnapshotPop(snap)
+		widths := [4]float32{1, 1, 1, 1}
+		colors := [4]gdkRGBA{borderCol, borderCol, borderCol, borderCol}
+		gtkSnapshotAppendBorder(snap, &rr, &widths, &colors)
 	}
-	drawHandle(start)
-	drawHandle(end)
+	drawHandle(driver.HandleStart, start)
+	drawHandle(driver.HandleEnd, end)
 }
 
 // snapshotSelection fills the highlight of text v's selection behind its
