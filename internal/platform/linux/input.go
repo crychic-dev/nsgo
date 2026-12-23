@@ -355,8 +355,7 @@ func (w *window) pressEdge(kind driver.EventKind, at driver.Point) {
 			return
 		}
 		v = viewAt(root, at, func(v *view) bool {
-			m := v.events
-			return m.Has(driver.EventPress) || m.Has(driver.EventLongPress) || m.Has(driver.EventPressDown) || m.Has(driver.EventPressUp)
+			return v.pressesAt(at)
 		})
 		if kind == driver.EventPressDown {
 			w.pressDownView = v

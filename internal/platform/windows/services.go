@@ -639,7 +639,12 @@ func (w *window) pressTarget(at driver.Point) *view {
 	if root == nil {
 		return nil
 	}
-	return viewAt(root, at, func(v *view) bool { return v.events.Has(driver.EventPress) || v.kind == driver.KindInput })
+	return viewAt(root, at, func(v *view) bool {
+		if v.linkText() {
+			return v.linkAt(at)
+		}
+		return v.events.Has(driver.EventPress) || v.kind == driver.KindInput
+	})
 }
 
 // pressOn reports a click at at on v, its press target, with the

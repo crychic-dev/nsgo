@@ -815,6 +815,9 @@ func (w *window) pressTarget(at driver.Point) *view {
 		return nil
 	}
 	return viewAt(root, at, func(v *view) bool {
+		if v.linkText() {
+			return v.linkAt(at)
+		}
 		return v.events.Has(driver.EventPress) || v.kind == driver.KindInput || v.kind == driver.KindWeb
 	})
 }
