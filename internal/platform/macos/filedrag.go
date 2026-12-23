@@ -81,7 +81,7 @@ func fileDragEnded(self objc.ID, _ objc.SEL, _ objc.ID, _ apple.CGPoint, op uint
 	const leftMouseUp = 2 // NSEventTypeLeftMouseUp
 	nsApp := objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication"))
 	if up := nsApp.Send(sel("currentEvent")); up != 0 && objc.Send[int](up, sel("type")) == leftMouseUp {
-		v.surface.touch(up, func(s *surface, p driver.Point) (driver.Event, bool) { return s.mouse.Up(p) })
+		v.surface.touch(up, func(s *surface, p driver.Point) (driver.Event, bool) { return s.fingerUp(p) })
 	}
 	v.surface.engine.Dispatch(driver.Event{Kind: driver.EventDragFilesEnd, ID: v.id, Index: dragOperation(op)})
 }
