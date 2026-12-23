@@ -449,8 +449,13 @@ type window struct {
 	windowMove *windowMove
 	// selecting is the selection of an area, and selected the texts
 	// that highlight a part of it (selection.go).
-	selecting *textselect.Selection
-	selected  []*view
+	selecting        *textselect.Selection
+	selected         []*view
+	touchSel           bool                   // selection was started by touch (shows draggable handles)
+	touchSelDragging   bool                   // finger is dragging a touch selection handle
+	touchSelHandle     driver.SelectionHandle // HandleStart or HandleEnd
+	touchSelGrabOffset driver.Point           // offset from finger to caret center when dragging a handle
+	touchSelSeq        uint64                 // long-press timer sequence for touch text selection
 	// forced is the appearance an embedded view's app forces, scoped the
 	// one its controls show in, by schemeProvider under the surface's
 	// name (scheme.go).

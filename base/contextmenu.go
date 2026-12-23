@@ -117,6 +117,13 @@ type ContextMenu struct {
 	// OnPosition reports where the popup went, as Popover's.
 	OnPosition func(core.OverlayPosition)
 	Disabled   bool
+	// NoLongPress disables ContextMenu's built-in touch long-press trigger,
+	// for triggers that handle long presses themselves (such as entering
+	// selection mode on a message row).
+	NoLongPress bool
+	// AnchorAt supplies the page point to anchor the popup when opened
+	// programmatically via Open (rather than via OnContextMenu or long press).
+	AnchorAt func() core.Point
 	// Presentation is a popup at the pointer, or a sheet.
 	Presentation Presentation
 	// NoCloseOnPressOutside keeps a popup context menu open on presses outside;
@@ -165,6 +172,7 @@ func (m ContextMenu) Render(cx *core.Scope) core.Node {
 			cx.Untrack(func() { claimActiveContextMenu(env, token, closeSelf) })
 		} else {
 			releaseActiveContextMenu(env, token)
+			anchorBounds.Set(core.Bounds{})
 		}
 	})
 	cx.Cleanup(func() { releaseActiveContextMenu(env, token) })
@@ -190,7 +198,7 @@ func (m ContextMenu) Render(cx *core.Scope) core.Node {
 			// Observed, never claimed: shorter taps and scroll views go on,
 			// while a hold that opens the menu cancels the trigger's press.
 			OnTouch: func(e core.TouchEvent) {
-				if core.Untracked(cx, env.Desktop) {
+				if m.NoLongPress || core.Untracked(cx, env.Desktop) {
 					return
 				}
 				hold.handle(cx, e, func(at core.Point) { open(core.Bounds{Origin: at}, ReasonLongPress) })
@@ -208,7 +216,15 @@ func (m ContextMenu) Render(cx *core.Scope) core.Node {
 				}
 				return m.Trigger
 			})}},
-		menuSurface(cx, st, nil, anchorBounds.Get, menuParts{placement: core.PlaceBottom, align: core.AlignStart, onPosition: m.OnPosition,
+		menuSurface(cx, st, nil, func() core.Bounds {
+			if b := anchorBounds.Get(); b != (core.Bounds{}) {
+				return b
+			}
+			if m.AnchorAt != nil {
+				return core.Bounds{Origin: m.AnchorAt()}
+			}
+			return core.Bounds{}
+		}, menuParts{placement: core.PlaceBottom, align: core.AlignStart, onPosition: m.OnPosition,
 			presentation:          m.Presentation,
 			noCloseOnPressOutside: m.NoCloseOnPressOutside,
 			reset:                 reset,

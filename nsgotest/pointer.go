@@ -286,6 +286,7 @@ func (g *Finger) Hold(d time.Duration) {
 			f.longPressed = true
 			ev := g.a.pressEvent(long, f.start)
 			ev.Kind = driver.EventLongPress
+			ev.Pointer = f.pointer
 			g.a.send(long, ev)
 		}
 	}
@@ -335,6 +336,7 @@ func (g *Finger) Cancel() {
 		f.cancelled = true
 		ev := g.a.pressEvent(f.press, f.start)
 		ev.Kind = driver.EventPressUp
+		ev.Pointer = f.pointer
 		g.a.send(f.press, ev)
 	}
 	g.a.done()
@@ -399,6 +401,7 @@ func (a *App) pressIn(f *finger) {
 		f.pressed = true
 		ev := a.pressEvent(f.press, f.start)
 		ev.Kind = driver.EventPressDown
+		ev.Pointer = f.pointer
 		a.send(f.press, ev)
 	}
 }
@@ -415,6 +418,7 @@ func (a *App) fingerMoved(f *finger, at driver.Point) {
 		f.cancelled = true
 		ev := a.pressEvent(f.press, f.start)
 		ev.Kind = driver.EventPressUp
+		ev.Pointer = f.pointer
 		a.send(f.press, ev)
 	}
 	// The touch responder heard the move above: a claim blocks native
@@ -639,10 +643,12 @@ func (a *App) fingerLifted(f *finger) {
 			if !f.longPressed && long != nil {
 				ev := a.pressEvent(long, f.start)
 				ev.Kind = driver.EventLongPress
+				ev.Pointer = f.pointer
 				a.send(long, ev)
 			}
 			ev := a.pressEvent(f.press, f.start)
 			ev.Kind = driver.EventPressUp
+			ev.Pointer = f.pointer
 			a.send(f.press, ev)
 			return
 		}
@@ -650,7 +656,7 @@ func (a *App) fingerLifted(f *finger) {
 		// presses do.
 		a.countClick(f.press, f.start)
 		ev := a.pressEvent(f.press, f.start)
-		ev.Kind, ev.Count = driver.EventPressUp, a.clicks
+		ev.Kind, ev.Count, ev.Pointer = driver.EventPressUp, a.clicks, f.pointer
 		a.send(f.press, ev)
 		ev.Kind = driver.EventPress
 		a.send(f.press, ev)

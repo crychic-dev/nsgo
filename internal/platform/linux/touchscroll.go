@@ -93,6 +93,7 @@ func (w *window) touchHost() scrollbar.TouchHost[*view] {
 			if !braked {
 				w.cancelTouches()
 				w.cancelLongPress()
+				w.cancelTouchSelect()
 			}
 			w.pressConsumed = true
 			w.panning = nil

@@ -276,7 +276,7 @@ func (a *App) pressAt(v *View, at driver.Point, index int, mods driver.Modifiers
 // pressEvent is a press on v at the surface point at, one click with no
 // modifiers.
 func (a *App) pressEvent(v *View, at driver.Point) driver.Event {
-	return driver.Event{ID: v.ID, Point: v.localPoint(at), Page: at, Count: 1}
+	return driver.Event{ID: v.ID, Point: v.localPoint(at), Page: at, Count: 1, Pointer: a.defaultPanPointer()}
 }
 
 // clickInterval is how soon a press follows the last one to count up,

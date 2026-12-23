@@ -3,7 +3,9 @@
 package linux
 
 import (
+	"math"
 	"slices"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/textselect"
@@ -307,12 +309,223 @@ func (w *window) surfaceBoundsOf(v *view) (driver.Bounds, bool) {
 }
 
 func (w *window) clearSelection() {
+	w.cancelTouchSelect()
+	hadTouch := w.touchSel
+	w.touchSel = false
+	w.touchSelDragging = false
 	if w.selecting == nil {
+		if hadTouch && w.surface != 0 && gtkWidgetQueueDraw != nil {
+			gtkWidgetQueueDraw(w.surface)
+		}
 		return
 	}
 	w.tellSelection(w.selecting, true)
 	w.selecting = nil
 	w.showSelection()
+	if hadTouch && w.surface != 0 && gtkWidgetQueueDraw != nil {
+		gtkWidgetQueueDraw(w.surface)
+	}
+}
+
+const (
+	touchHandleRadius    driver.Points = 7
+	touchHandleStemWidth driver.Points = 2
+	touchHandleHitRadius               = 24.0
+)
+
+func (w *window) cancelTouchSelect() { w.touchSelSeq++ }
+
+func (w *window) touchSelectionHandles() (start, end driver.Bounds, ok bool) {
+	sl := w.selecting
+	if !w.touchSel || sl == nil || sl.Model.IsEmpty() {
+		return driver.Bounds{}, driver.Bounds{}, false
+	}
+	w.listSelection()
+	sPos, ePos, hasBounds := sl.Model.Bounds()
+	if !hasBounds || sPos.Text < 0 || sPos.Text >= len(sl.Texts) || ePos.Text < 0 || ePos.Text >= len(sl.Texts) {
+		return driver.Bounds{}, driver.Bounds{}, false
+	}
+	caretAt := func(pos driver.TextPosition) (driver.Bounds, bool) {
+		t := sl.Texts[pos.Text]
+		if t.Layout == nil {
+			return driver.Bounds{}, false
+		}
+		c, ok := t.Layout.CaretRect(driver.Caret{Offset: pos.Offset})
+		if !ok {
+			return driver.Bounds{}, false
+		}
+		c.Origin.X += t.Box.Origin.X
+		c.Origin.Y += t.Box.Origin.Y
+		return c, true
+	}
+	var okS, okE bool
+	start, okS = caretAt(sPos)
+	end, okE = caretAt(ePos)
+	return start, end, okS && okE
+}
+
+func touchHandleCenter(caret driver.Bounds) driver.Point {
+	return driver.Point{
+		X: caret.Origin.X,
+		Y: caret.Origin.Y + caret.Size.Height + touchHandleRadius,
+	}
+}
+
+func (w *window) hitTouchSelectionHandle(p driver.Point) (h driver.SelectionHandle, caret driver.Bounds, ok bool) {
+	start, end, has := w.touchSelectionHandles()
+	if !has {
+		return 0, driver.Bounds{}, false
+	}
+	sc, ec := touchHandleCenter(start), touchHandleCenter(end)
+	ds := math.Hypot(float64(p.X-sc.X), float64(p.Y-sc.Y))
+	de := math.Hypot(float64(p.X-ec.X), float64(p.Y-ec.Y))
+	if ds > touchHandleHitRadius && de > touchHandleHitRadius {
+		return 0, driver.Bounds{}, false
+	}
+	if ds <= de {
+		return driver.HandleStart, start, true
+	}
+	return driver.HandleEnd, end, true
+}
+
+// touchSelectDown handles a touchscreen finger-down for text selection:
+// grabbing an active selection handle consumes the touch immediately; otherwise
+// an active touch selection is cleared, and a touch on a SelectionArea (without
+// a view claiming EventLongPress) arms a long-press timer to select a word.
+func (w *window) touchSelectDown(at driver.Point) (took bool) {
+	w.cancelTouchSelect()
+	if w.touchSel && w.selecting != nil {
+		if h, caret, ok := w.hitTouchSelectionHandle(at); ok {
+			w.touchSelDragging = true
+			w.touchSelHandle = h
+			w.touchSelGrabOffset = driver.Point{
+				X: caret.Origin.X - at.X,
+				Y: caret.Origin.Y + caret.Size.Height/2 - at.Y,
+			}
+			return true
+		}
+		w.clearSelection()
+	}
+	if w.hitEvent(at, driver.EventLongPress) != nil {
+		return false
+	}
+	area, _ := w.areaAt(at)
+	if area == nil {
+		return false
+	}
+	w.touchSelSeq++
+	seq := w.touchSelSeq
+	time.AfterFunc(longPressDelay, func() {
+		w.post(func() {
+			if w.touchSelSeq != seq || w.closing.Load() || area.deleted {
+				return
+			}
+			w.touchSelSeq++
+			w.selectTouchWord(area, at)
+		})
+	})
+	return false
+}
+
+func (w *window) selectTouchWord(area *view, at driver.Point) {
+	if area == nil || area.deleted {
+		return
+	}
+	if w.selecting == nil || w.selecting.Area != area.id {
+		w.clearSelection()
+		w.selecting = &textselect.Selection{Area: area.id}
+	}
+	w.listSelection()
+	if !w.selecting.Model.SelectWordAt(w.selecting, at) || w.selecting.Model.IsEmpty() {
+		w.selecting = nil
+		return
+	}
+	w.touchSel = true
+	w.touchSelDragging = true
+	w.touchSelHandle = driver.HandleEnd
+	w.touchSelGrabOffset = driver.Point{}
+	w.pressConsumed = true
+	w.panning = nil
+	w.touching = nil
+	w.cancelLongPress()
+	w.cancelTouches()
+	if w.pressedDown {
+		w.pressedDown = false
+		w.pressEdge(driver.EventPressUp, at)
+	}
+	w.showSelection()
+	if w.surface != 0 && gtkWidgetQueueDraw != nil {
+		gtkWidgetQueueDraw(w.surface)
+	}
+}
+
+func (w *window) touchSelectDrag(p driver.Point) bool {
+	if !w.touchSelDragging || w.selecting == nil {
+		return false
+	}
+	w.listSelection()
+	beforeStart, beforeEnd, had := w.selecting.Model.Bounds()
+	target := driver.Point{X: p.X + w.touchSelGrabOffset.X, Y: p.Y + w.touchSelGrabOffset.Y}
+	if w.selecting.Model.MoveHandle(w.selecting, w.touchSelHandle, target) {
+		if had {
+			afterStart, afterEnd, ok := w.selecting.Model.Bounds()
+			if ok {
+				if w.touchSelHandle == driver.HandleStart && afterStart == beforeEnd && afterEnd != beforeEnd {
+					w.touchSelHandle = driver.HandleEnd
+				} else if w.touchSelHandle == driver.HandleEnd && afterEnd == beforeStart && afterStart != beforeStart {
+					w.touchSelHandle = driver.HandleStart
+				}
+			}
+		}
+		w.showSelection()
+		if w.surface != 0 && gtkWidgetQueueDraw != nil {
+			gtkWidgetQueueDraw(w.surface)
+		}
+	}
+	return true
+}
+
+func (w *window) touchSelectUp() {
+	w.cancelTouchSelect()
+	w.touchSelDragging = false
+	w.touchSelGrabOffset = driver.Point{}
+}
+
+// snapshotSelectionHandles draws draggable start and end selection handles
+// over the surface while a touch-initiated text selection is active.
+func (w *window) snapshotSelectionHandles(snap uintptr) {
+	if !w.touchSel || w.selecting == nil || w.selecting.Model.IsEmpty() {
+		return
+	}
+	start, end, ok := w.touchSelectionHandles()
+	if !ok {
+		return
+	}
+	env := driver.Pinned(w.env, w.envPin)
+	accent := env.AccentColor
+	if accent == 0 {
+		accent = driver.RGB(0x3584e4)
+	}
+	col := rgba(accent)
+	drawHandle := func(caret driver.Bounds) {
+		stem := grapheneRect{
+			x: float32(caret.Origin.X - touchHandleStemWidth/2),
+			y: float32(caret.Origin.Y),
+			w: float32(touchHandleStemWidth),
+			h: float32(caret.Size.Height + touchHandleRadius),
+		}
+		gtkSnapshotAppendColor(snap, &col, &stem)
+		d := float32(touchHandleRadius * 2)
+		cx := float32(caret.Origin.X - touchHandleRadius)
+		cy := float32(caret.Origin.Y + caret.Size.Height)
+		rr := roundedRect(cx, cy, d, d, float32(touchHandleRadius))
+		gtkSnapshotPushRoundedClip(snap, &rr)
+		knob := grapheneRect{x: cx, y: cy, w: d, h: d}
+		gtkSnapshotAppendColor(snap, &col, &knob)
+		gtkSnapshotPop(snap)
+	}
+	drawHandle(start)
+	drawHandle(end)
 }
 
 // snapshotSelection fills the highlight of text v's selection behind its

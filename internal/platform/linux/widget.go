@@ -1184,6 +1184,7 @@ func (w *window) snapshotSurface(snap uintptr) {
 	if root != nil && root.widget != 0 && gtkWidgetGetParent(root.widget) == w.surface {
 		gtkWidgetSnapshotChild(w.surface, root.widget, snap)
 	}
+	w.snapshotSelectionHandles(snap)
 	w.snapshotCaption(snap, rect.w)
 	w.snapshotPerf(snap, rect.w)
 }
