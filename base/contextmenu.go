@@ -132,6 +132,10 @@ type ContextMenu struct {
 	// menu stays open at a time. A menu presented as a sheet still closes on
 	// backdrop presses.
 	NoCloseOnPressOutside bool
+	// ConsumeOutsidePress, when it returns true (and NoCloseOnPressOutside is
+	// false), places a transparent backdrop behind a popup context menu so a
+	// press outside closes the menu and does not reach what is underneath.
+	ConsumeOutsidePress func() bool
 
 	// Offset and Margin place the popup beside the pointer.
 	Offset, Margin core.Points
@@ -227,6 +231,7 @@ func (m ContextMenu) Render(cx *core.Scope) core.Node {
 		}, menuParts{placement: core.PlaceBottom, align: core.AlignStart, onPosition: m.OnPosition,
 			presentation:          m.Presentation,
 			noCloseOnPressOutside: m.NoCloseOnPressOutside,
+			consumeOutsidePress:   m.ConsumeOutsidePress,
 			reset:                 reset,
 			offset:                m.Offset, margin: m.Margin, popup: parts.Of(m.PopupClass, m.PopupStyle, m.PopupStyleFunc),
 			backdrop: parts.Of(m.BackdropClass, m.BackdropStyle, m.BackdropStyleFunc),

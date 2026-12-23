@@ -2544,3 +2544,76 @@ func TestExitingPopupPassesEscapeAndPressOutsideThrough(t *testing.T) {
 		t.Fatal("popover did not unmount after exit transition")
 	}
 }
+
+func TestContextMenuConsumeOutsidePress(t *testing.T) {
+	var outsidePressed int
+	var reasons []base.Reason
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		openA := core.NewSignal(cx, false)
+		openB := core.NewSignal(cx, false)
+		return core.View{
+			Style: core.Style{Width: core.Pt(300), Height: core.Pt(200)},
+			Children: []core.Node{
+				base.ContextMenu{
+					Open: openA.Get,
+					OnOpenChange: func(o bool, r base.Reason) {
+						openA.Set(o)
+						reasons = append(reasons, r)
+					},
+					AnchorAt:            func() core.Point { return core.Point{X: 10, Y: 10} },
+					ConsumeOutsidePress: func() bool { return true },
+					Trigger: core.View{
+						TestID:  "rowA",
+						Style:   core.Style{Height: core.Pt(100)},
+						OnPress: func(core.PressEvent) { openA.Set(true) },
+					},
+					Children: []core.Node{base.MenuItem{Children: []core.Node{core.Text{Content: "Menu A"}}}},
+				},
+				base.ContextMenu{
+					Open:         openB.Get,
+					OnOpenChange: func(o bool, _ base.Reason) { openB.Set(o) },
+					Trigger: core.View{
+						TestID:  "rowB",
+						Style:   core.Style{Height: core.Pt(80)},
+						OnPress: func(core.PressEvent) { outsidePressed++; openB.Set(true) },
+					},
+					Children: []core.Node{base.MenuItem{Children: []core.Node{core.Text{Content: "Menu B"}}}},
+				},
+			},
+		}
+	}, nsgotest.Environment(core.Environment{Idiom: core.IdiomDesktop}))
+
+	app.Press("id:rowA")
+	if !app.Exists("text:Menu A") {
+		t.Fatal("Menu A did not open")
+	}
+
+	// Backdrop overlay covers the root view and consumes outside presses.
+	root := app.Find("id:rowA").Parent.Parent.Parent
+	if len(root.Children) < 3 {
+		t.Fatalf("expected backdrop overlay and menu popup, got %d root children", len(root.Children))
+	}
+	backdrop := root.Children[1]
+	if !backdrop.Props.ElementsHidden || backdrop.Frame != root.Frame || len(backdrop.Children) != 1 || backdrop.Children[0].Events == 0 {
+		t.Fatalf("unexpected backdrop: hidden=%v frame=%v children=%d", backdrop.Props.ElementsHidden, backdrop.Frame, len(backdrop.Children))
+	}
+
+	// Pressing outside Menu A (at rowB's position) hits the backdrop:
+	// closes Menu A with ReasonPressOutside and does not reach rowB.
+	app.PressAt("id:rowB", core.Point{X: 10, Y: 10})
+	if app.Exists("text:Menu A") {
+		t.Fatal("Menu A did not close on backdrop press")
+	}
+	if outsidePressed != 0 || app.Exists("text:Menu B") {
+		t.Fatalf("outside press leaked to rowB: outsidePressed=%d menuB=%v", outsidePressed, app.Exists("text:Menu B"))
+	}
+	if len(reasons) == 0 || reasons[len(reasons)-1] != base.ReasonPressOutside {
+		t.Fatalf("reasons = %v, want last ReasonPressOutside", reasons)
+	}
+
+	// Next press on rowB now reaches rowB normally.
+	app.Press("id:rowB")
+	if outsidePressed != 1 || !app.Exists("text:Menu B") {
+		t.Fatalf("subsequent press on rowB failed: outsidePressed=%d menuB=%v", outsidePressed, app.Exists("text:Menu B"))
+	}
+}

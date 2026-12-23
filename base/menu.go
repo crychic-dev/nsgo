@@ -88,6 +88,7 @@ type menuParts struct {
 	onPosition            func(core.OverlayPosition)
 	presentation          Presentation
 	noCloseOnPressOutside bool
+	consumeOutsidePress   func() bool
 	// reset, when bumped, closes open submenus of a popup or returns a sheet
 	// to its top level (reopening an already-open ContextMenu at a new point).
 	reset *core.Signal[int]
@@ -150,17 +151,29 @@ func menuSurface(cx *core.Scope, st *popup, anchor *core.Ref, anchorBounds func(
 		openSub.Set(0)
 		menuKey.Provide(cx, ctx)
 		onSheetKey.Provide(cx, false)
-		o, popup := heldToRoom(core.Overlay{
+		outside := func() { st.cancel(ReasonPressOutside, p.noCloseOnPressOutside) }
+		consumeOutside := !p.noCloseOnPressOutside && p.consumeOutsidePress != nil && core.Untracked(cx, p.consumeOutsidePress)
+		baseOverlay := core.Overlay{
 			Anchor: anchor, AnchorContent: anchor != nil, Placement: p.placement, Align: p.align, Offset: p.offset, Margin: p.margin,
 			Children: items, Role: core.RoleMenu, Label: p.label, TestID: p.testID, OnPosition: p.onPosition, Ref: level.panel,
-			OnPressOutside: func(core.Point) { st.cancel(ReasonPressOutside, p.noCloseOnPressOutside) },
-			OnCancel:       cancel,
-		}, p.popup, level)
+			OnCancel: cancel,
+		}
+		if !consumeOutside {
+			baseOverlay.OnPressOutside = func(core.Point) { outside() }
+		}
+		o, popup := heldToRoom(baseOverlay, p.popup, level)
 		o = m.overlay(o, popup)
 		if anchor == nil {
 			o.AnchorBounds = anchorBounds
 		}
 		level.opened(cx)
+		if consumeOutside {
+			return core.Group{
+				core.Show{When: st.open, Then: func(*core.Scope) core.Node { return touchBackdrop(outside) }},
+				o,
+				level.keys(st.open),
+			}
+		}
 		return core.Group{o, level.keys(st.open)}
 	}}
 }
@@ -190,6 +203,10 @@ type Menu struct {
 	// OnCancel still hears them. A menu presented as a sheet still closes on
 	// backdrop presses.
 	NoCloseOnPressOutside bool
+	// ConsumeOutsidePress, when it returns true (and NoCloseOnPressOutside is
+	// false), places a transparent backdrop behind a popup menu so a press
+	// outside closes the menu and does not reach what is underneath.
+	ConsumeOutsidePress func() bool
 
 	Class     string // the trigger's
 	Style     core.Style
@@ -244,6 +261,7 @@ func (m Menu) Render(cx *core.Scope) core.Node {
 		menuSurface(cx, st, anchor, nil, menuParts{placement: m.Placement, align: align, offset: m.Offset, margin: m.Margin, onPosition: m.OnPosition,
 			presentation:          m.Presentation,
 			noCloseOnPressOutside: m.NoCloseOnPressOutside,
+			consumeOutsidePress:   m.ConsumeOutsidePress,
 			popup:                 parts.Of(m.PopupClass, m.PopupStyle, m.PopupStyleFunc),
 			backdrop:              parts.Of(m.BackdropClass, m.BackdropStyle, m.BackdropStyleFunc),
 			starting:              parts.Part{Class: m.StartingClass, Style: m.StartingStyle},
