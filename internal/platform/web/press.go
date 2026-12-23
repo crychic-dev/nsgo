@@ -74,7 +74,11 @@ func (s *surface) listenPresses(ls *listeners) {
 	})
 	pageStyle(s.doc, "nsgo-pointer-held", heldCSS)
 	g := js.Global()
-	ls.add(s.doc, "pointerdown", true, func(e js.Value) { pr.finger, pr.moving = !hovers(e), false })
+	ls.add(s.doc, "pointerdown", true, func(e js.Value) {
+		// The mouse's primary button is a finger too while it is a touch (mouseastouch.go).
+		pr.finger = !hovers(e) || isMouseTouch(e) && e.Get("button").Int() == 0
+		pr.moving = false
+	})
 	ls.add(s.doc, "keydown", true, func(e js.Value) { pr.moving = e.Get("key").String() == "Tab" })
 	ls.on(s.host, "pointerdown", s.pointerDown)
 	ls.on(g, "pointermove", s.pointerMove)
