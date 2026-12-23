@@ -171,12 +171,18 @@ func (m ContextMenu) Render(cx *core.Scope) core.Node {
 	env := cx.Env()
 	token := new(int)
 	closeSelf := func() { st.set(false, ReasonPressOutside) }
+	var fromTrigger bool
 	cx.Effect(func() {
 		if st.open() {
-			cx.Untrack(func() { claimActiveContextMenu(env, token, closeSelf) })
+			cx.Untrack(func() {
+				if !fromTrigger {
+					anchorBounds.Set(core.Bounds{})
+				}
+				fromTrigger = false
+				claimActiveContextMenu(env, token, closeSelf)
+			})
 		} else {
 			releaseActiveContextMenu(env, token)
-			anchorBounds.Set(core.Bounds{})
 		}
 	})
 	cx.Cleanup(func() { releaseActiveContextMenu(env, token) })
@@ -189,6 +195,7 @@ func (m ContextMenu) Render(cx *core.Scope) core.Node {
 			triggerRef.CancelPress()
 		}
 		wasOpen := core.Untracked(cx, st.open)
+		fromTrigger = true
 		anchorBounds.Set(at)
 		if wasOpen {
 			reset.Set(reset.GetUntracked() + 1)
