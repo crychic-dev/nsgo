@@ -2378,6 +2378,7 @@ Tree.Dispatch Tree.dispatchFx
 Tree.Dispatch Tree.dispatchNative
 Tree.Dispatch Tree.dispatchShader
 Tree.Dispatch Tree.dispatchVideo
+Tree.Dispatch Tree.dispatchVideoStream
 Tree.Dispatch Tree.popupClosed
 Tree.Dispatch Tree.sensorEvent
 Tree.Dispatch Tree.speakEvent
@@ -2467,6 +2468,9 @@ Tree.emitParts videoNode.loadError
 Tree.emitParts videoNode.refused
 Tree.emitParts videoNode.refusedAudio
 Tree.emitParts videoNode.sent
+Tree.emitParts videoStreamNode.config
+Tree.emitParts videoStreamNode.fresh
+Tree.emitParts videoStreamNode.sent
 Tree.emitParts viewMenu.dirty
 Tree.emitParts viewMenu.entries
 Tree.emitParts webNode.config
@@ -2478,6 +2482,7 @@ Tree.forgetNativeParts nativeNode.bound
 Tree.forgetNativeParts nativeNode.named
 Tree.forgetNativeParts nativeNode.sent
 Tree.forgetNativeParts shaderNode.fresh
+Tree.forgetNativeParts videoStreamNode.fresh
 Tree.inputSourced Tree.selectInputSource
 Tree.mount devState.component
 Tree.mountDevOverlay devSurface
@@ -2541,6 +2546,7 @@ nodeExtra nativeNode
 nodeExtra pixelFrame
 nodeExtra shaderNode
 nodeExtra videoNode
+nodeExtra videoStreamNode
 nodeExtra viewMenu
 nodeExtra webNode
 replacingTwins Uniforms
