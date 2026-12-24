@@ -97,7 +97,7 @@ func (w *window) readClipboard(it *driver.MountItem) {
 	case driver.ClipboardReadHasImage:
 		ev.Finished = !formatAvailable(cfHDrop) && (formatAvailable(pngFormat()) || formatAvailable(cfDIB))
 	case driver.ClipboardReadFiles, driver.ClipboardReadImage:
-		if r, _, _ := openClipboard.Call(w.hwnd); r == 0 {
+		if w.openClipboard() != nil {
 			break
 		}
 		h, _, _ := getClipboardData.Call(cfHDrop)
@@ -176,7 +176,7 @@ func (w *window) setClipboardImage(data []byte) {
 			dst[x], dst[x+1], dst[x+2], dst[x+3] = src[x+2]+white, src[x+1]+white, src[x]+white, 255
 		}
 	}
-	if r, _, _ := openClipboard.Call(w.hwnd); r == 0 {
+	if w.openClipboard() != nil {
 		return
 	}
 	defer closeClipboard.Call()

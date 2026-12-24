@@ -52,9 +52,29 @@ const (
 	contextFromKey = ^uintptr(0) // lParam -1: Shift+F10 or the menu key
 )
 
-// setClipboard puts text on the clipboard and reports whether it did; it does not while another app holds the clipboard open.
+// Another app holds the clipboard only for the moment it reads or writes it, as clipboard managers, remote desktops and virtual machines do right after each change.
+const (
+	clipboardTries = 10
+	clipboardPause = 10 * time.Millisecond
+)
+
+// openClipboard opens the clipboard for the window, trying again for up to a tenth of a second while another app holds it, as .NET's and Chromium's do. closeClipboard closes it.
+func (w *window) openClipboard() error {
+	for try := 1; ; try++ {
+		ok, _, err := openClipboard.Call(w.hwnd)
+		if ok != 0 {
+			return nil
+		}
+		if try == clipboardTries {
+			return err
+		}
+		time.Sleep(clipboardPause)
+	}
+}
+
+// setClipboard puts text on the clipboard and reports whether it did; it does not while another app keeps the clipboard open.
 func (w *window) setClipboard(text string) (ok bool) {
-	if r, _, _ := openClipboard.Call(w.hwnd); r == 0 {
+	if w.openClipboard() != nil {
 		return false
 	}
 	defer closeClipboard.Call()
@@ -81,7 +101,7 @@ func (w *window) setClipboard(text string) (ok bool) {
 
 // clipboard returns the clipboard's text, "" when it holds none.
 func (w *window) clipboard() string {
-	if r, _, _ := openClipboard.Call(w.hwnd); r == 0 {
+	if w.openClipboard() != nil {
 		return ""
 	}
 	defer closeClipboard.Call()
