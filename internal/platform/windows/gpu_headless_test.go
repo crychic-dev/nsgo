@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/gpu"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/cuda"
 )
 
 func TestD3D11HeadlessHardwareAdapter(t *testing.T) {
@@ -81,4 +82,23 @@ func TestD3D11HeadlessHardwareAdapter(t *testing.T) {
 			t.Errorf("hardware renderer adapter = %+v; want Vulkan, OpenGL, or Direct3D 11", adapter)
 		}
 	})
+}
+
+// TestHardwareRendererCUDAImportWithoutLibcuda checks that a WGL or Direct3D 11 device on a machine where nvcuda.dll does not load reports no ExternalCUDA support and rejects the import.
+func TestHardwareRendererCUDAImportWithoutLibcuda(t *testing.T) {
+	if _, err := cuda.Load(); err == nil {
+		t.Skip("nvcuda.dll loads on this machine")
+	}
+	r, err := gpu.NewHardwareRenderer(8, 8, gpu.FormatDepth24Plus)
+	if err != nil {
+		t.Skipf("no hardware renderer: %v", err)
+	}
+	defer r.Close()
+	dev := r.Device()
+	if dev.SupportsExternalTexture(gpu.ExternalCUDA) {
+		t.Fatalf("ExternalCUDA is supported on %s without nvcuda.dll", dev.Adapter().API)
+	}
+	if _, err := dev.ImportTexture(nil, gpu.ExternalTextureDesc{Kind: gpu.ExternalCUDA, Width: 4, Height: 4, Format: gpu.FormatR8Unorm, CUDAContext: 1, DevicePtr: 1, Pitch: 4}); !errors.Is(err, gpu.ErrUnsupported) {
+		t.Fatalf("ImportTexture = %v, want ErrUnsupported", err)
+	}
 }

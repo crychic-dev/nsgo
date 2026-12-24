@@ -864,6 +864,54 @@ func TestD3D11ControllerImportsTexturesAndHoldsKeyedMutexWhileDrawing(t *testing
 	}
 }
 
+// fakeD3DCUDAOps reports a CUDA device driving the device and records the imports it is handed.
+type fakeD3DCUDAOps struct {
+	fakeD3D11Ops
+	cuda    bool
+	handled []driver.GPUExternalTextureDesc
+}
+
+func (f *fakeD3DCUDAOps) SupportsCUDAImport() bool { return f.cuda }
+
+func (f *fakeD3DCUDAOps) ImportTexture(desc driver.GPUExternalTextureDesc) (d3dReleaser, d3d11Texture2DDesc, uint32, error) {
+	f.handled = append(f.handled, desc)
+	return f.fakeD3D11Ops.ImportTexture(desc)
+}
+
+func TestD3D11ControllerReportsAndImportsCUDAPlanes(t *testing.T) {
+	for _, driven := range []bool{false, true} {
+		ops := &fakeD3DCUDAOps{cuda: driven}
+		var ready *driver.GPUEvent
+		ctrl := newD3DGPUController(ops, func(ev *driver.GPUEvent) {
+			if ev.Kind == driver.GPUEventDeviceReady {
+				ready = ev
+			}
+		})
+		if !ctrl.MountOrResize(16, 16) || ready == nil {
+			t.Fatal("mount failed")
+		}
+		if ready.Features.ImportCUDA != driven || !ready.Features.ImportD3D11Shared {
+			t.Fatalf("CUDA driving the device = %v: features %+v", driven, ready.Features)
+		}
+		if !driven {
+			ctrl.Release()
+			continue
+		}
+		plane := &driver.GPUExternalTextureDesc{Kind: driver.GPUExternalCUDA, Width: 8, Height: 4, Format: driver.GPUFormatRG8Unorm, CUDAContext: 0xc0, DevicePtr: 0x7000_0000, Pitch: 256}
+		ctrl.Submit(driver.GPUFrame{Generation: 1, Ops: []driver.GPUResourceOp{{Kind: driver.GPUOpImportTexture, ID: 1, External: plane}}})
+		if len(ops.handled) != 1 || ops.handled[0].DevicePtr != plane.DevicePtr || ops.handled[0].Pitch != 256 || ops.handled[0].CUDAContext != 0xc0 {
+			t.Fatalf("imports handed to the device = %+v", ops.handled)
+		}
+		if tex := ctrl.textures[1]; tex == nil || tex.external == nil || tex.external.KeyedMutex || tex.desc.Format != driver.GPUFormatRG8Unorm {
+			t.Fatalf("texture = %+v", ctrl.textures[1])
+		}
+		ctrl.Release()
+		if ops.alive != 0 {
+			t.Fatalf("leak: alive = %d", ops.alive)
+		}
+	}
+}
+
 // TestD3D11ImportedTextureRecycledHandleOpensFreshResource verifies that shared-handle deduplication is scoped to one Submit: when a frame destroys the previous imports and imports a new shared texture whose Windows NT handle value was recycled, phase 1 opens a fresh resource rather than reusing the old texture's cached entry (which is only destroyed in phase 5), and keyed-mutex acquisition does not alias distinct import batches.
 func TestD3D11ImportedTextureRecycledHandleOpensFreshResource(t *testing.T) {
 	ops := &fakeD3D11Ops{}

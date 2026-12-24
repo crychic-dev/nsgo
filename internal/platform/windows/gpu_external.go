@@ -4,12 +4,14 @@ package windows
 
 import (
 	"errors"
+	"fmt"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/cuda"
 )
 
-// Importing textures other Direct3D 11 devices share (gpu.ExternalD3D11Shared, #2296).
+// Importing textures other Direct3D 11 devices share (gpu.ExternalD3D11Shared, #2296), and copying CUDA planes into textures of the device's own (gpu.ExternalCUDA).
 
 var (
 	iidD3D11Device1   = parseGUID("a04bfb29-08ef-43d6-a49c-a9bdbdcbe686")
@@ -73,11 +75,18 @@ func (n *d3d11NativeOps) openShared(d3d *comObject, handle uintptr) (*d3d11Share
 	return s, 0, nil
 }
 
-// ImportTexture opens the shared NT handle and makes a view of the plane ext names.
+// ImportTexture opens the shared NT handle and makes a view of the plane ext names, or copies ext's CUDA plane into a new texture.
 func (n *d3d11NativeOps) ImportTexture(ext driver.GPUExternalTextureDesc) (d3dReleaser, d3d11Texture2DDesc, uint32, error) {
 	g, err := n.devices()
 	if err != nil {
 		return nil, d3d11Texture2DDesc{}, 0, err
+	}
+	switch ext.Kind {
+	case driver.GPUExternalD3D11Shared:
+	case driver.GPUExternalCUDA:
+		return n.importCUDA(g, ext)
+	default:
+		return nil, d3d11Texture2DDesc{}, 0, fmt.Errorf("d3d11: external textures of kind %d cannot be imported", ext.Kind)
 	}
 	s, hr, err := n.openShared(g.d3d, ext.Handle)
 	if err != nil {
@@ -106,6 +115,43 @@ func (n *d3d11NativeOps) ImportTexture(ext driver.GPUExternalTextureDesc) (d3dRe
 		}
 		s.mutex.addRef()
 		h.mutex = s.mutex
+	}
+	return h, td, 0, nil
+}
+
+// SupportsCUDAImport reports whether libcuda loads and a CUDA device drives the device n draws with, keeping the driver for importCUDA.
+func (n *d3d11NativeOps) SupportsCUDAImport() bool {
+	n.cuda = nil
+	if g, err := n.devices(); err == nil {
+		n.cuda = cuda.ForD3D11(g.d3d.ptr())
+	}
+	return n.cuda != nil
+}
+
+// importCUDA makes a sampled texture in ext's format and copies ext's CUDA plane into it on the GPU.
+func (n *d3d11NativeOps) importCUDA(g *gfx, ext driver.GPUExternalTextureDesc) (d3dReleaser, d3d11Texture2DDesc, uint32, error) {
+	if n.cuda == nil {
+		return nil, d3d11Texture2DDesc{}, 0, errors.New("d3d11: no CUDA device drives this Direct3D 11 device")
+	}
+	format := d3dPlaneFormat(ext.Format)
+	if format == dxgiFmtUnknown {
+		return nil, d3d11Texture2DDesc{}, 0, fmt.Errorf("d3d11: CUDA planes cannot be imported as %s", ext.Format)
+	}
+	td := d3d11Texture2DDesc{width: ext.Width, height: ext.Height, mipLevels: 1, arraySize: 1, format: format, sampleCount: 1, usage: d3d11UsageDefault, bindFlags: d3d11BindShaderResource}
+	h := &d3d11TextureHandle{}
+	if hr := g.d3d.call(d3dCreateTexture2D, uintptr(unsafe.Pointer(&td)), 0, uintptr(unsafe.Pointer(&h.tex))); failed(hr) {
+		return nil, td, uint32(hr), hresultError("d3d11: CreateTexture2D for a CUDA plane", hr)
+	}
+	// Texture2D SRV: MostDetailedMip 0, MipLevels 1.
+	srv := d3d11SRVDesc{format: format, viewDimension: d3d11SRVDimTexture2D, u0: 0, u1: 1}
+	if hr := g.d3d.call(d3dCreateShaderResourceView, h.tex.ptr(), uintptr(unsafe.Pointer(&srv)), uintptr(unsafe.Pointer(&h.srv))); failed(hr) {
+		h.Release()
+		return nil, td, uint32(hr), hresultError("d3d11: CreateShaderResourceView of a CUDA plane", hr)
+	}
+	src := cuda.Plane{Context: ext.CUDAContext, DevicePtr: ext.DevicePtr, Pitch: ext.Pitch, WidthInBytes: ext.Width * ext.Format.BytesPerPixel(), Height: ext.Height}
+	if err := n.cuda.CopyToD3D11Texture(src, h.tex.ptr()); err != nil {
+		h.Release()
+		return nil, td, 0, err
 	}
 	return h, td, 0, nil
 }

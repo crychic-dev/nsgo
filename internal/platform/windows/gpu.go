@@ -14,6 +14,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/cuda"
 	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 )
@@ -361,6 +362,8 @@ type d3d11NativeOps struct {
 	own *gfx
 	// shared holds each shared texture opened during the current Submit, by NT handle, cleared by EndImportBatch (gpu_external.go).
 	shared map[uintptr]*d3d11SharedTexture
+	// cuda copies CUDA planes into textures; nil unless SupportsCUDAImport found a CUDA device driving the device.
+	cuda *cuda.Driver
 }
 
 // devices returns the devices n draws with: its own, or the main thread's.
