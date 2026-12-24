@@ -689,21 +689,59 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         });
         // The keyboard's curve, duration and start as it begins to move,
         // before its insets arrive: layout animations on its curve keep
-        // pace with it however late their batch comes.
+        // pace with it however late their batch comes. Interactive IME
+        // animations (such as predictive back, duration <= 0) scrub the
+        // keyboard with the user's finger instead of running on a timer, so
+        // their live height comes from onProgress rather than the end inset
+        // onApplyWindowInsets reports upfront.
         if (Build.VERSION.SDK_INT >= 30) {
             setWindowInsetsAnimationCallback(new WindowInsetsAnimation.Callback(
                     WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
                 @Override
                 public void onPrepare(WindowInsetsAnimation animation) {
                     if ((animation.getTypeMask() & WindowInsets.Type.ime()) == 0) return;
+                    long durMs = animation.getDurationMillis();
+                    keyboardMotion.interactive = durMs <= 0;
                     keyboardMotion.interpolator = animation.getInterpolator();
-                    keyboardMotion.duration = animation.getDurationMillis() * 1_000_000;
+                    keyboardMotion.duration = durMs > 0 ? durMs * 1_000_000 : 0;
                     keyboardMotion.start = System.nanoTime();
                 }
 
                 @Override
                 public WindowInsets onProgress(WindowInsets insets, List<WindowInsetsAnimation> running) {
+                    if (!keyboardMotion.interactive) return insets;
+                    boolean hasIme = false;
+                    for (int i = 0, n = running.size(); i < n; i++) {
+                        if ((running.get(i).getTypeMask() & WindowInsets.Type.ime()) != 0) {
+                            hasIme = true;
+                            break;
+                        }
+                    }
+                    if (!hasIme) return insets;
+                    int kb = insets.getInsets(WindowInsets.Type.ime()).bottom;
+                    if (kb != rawKeyboard) {
+                        rawKeyboard = kb;
+                        if (updateInsets()) {
+                            updateAccessory();
+                            reportAllScreenInsets();
+                            environment();
+                        }
+                    }
                     return insets;
+                }
+
+                @Override
+                public void onEnd(WindowInsetsAnimation animation) {
+                    if ((animation.getTypeMask() & WindowInsets.Type.ime()) == 0) return;
+                    if (!keyboardMotion.interactive) return;
+                    keyboardMotion.interactive = false;
+                    WindowInsets root = getRootWindowInsets();
+                    if (root != null) {
+                        insets(root);
+                        updateAccessory();
+                        reportAllScreenInsets();
+                        environment();
+                    }
                 }
             });
         }
@@ -3008,7 +3046,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             rawSafeRight = bars.right;
             rawSafeBottom = bars.bottom;
             rawSafeLeft = bars.left;
-            rawKeyboard = insets.getInsets(WindowInsets.Type.ime()).bottom;
+            if (!keyboardMotion.interactive) {
+                rawKeyboard = insets.getInsets(WindowInsets.Type.ime()).bottom;
+            }
             updateInsets();
             return;
         }
@@ -4791,6 +4831,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     batchTime = System.nanoTime();
                     for (LayoutTransition t : new LayoutTransition[] {create, update, delete}) {
                         if (t != null) t.alignToKeyboard(keyboardMotion, batchTime);
+                    }
+                    if (keyboardMotion.interactive && layoutUpdate != null && layoutUpdate.curve == LayoutTransition.KEYBOARD) {
+                        layoutUpdate = null;
                     }
                 }
             }

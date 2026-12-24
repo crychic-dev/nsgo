@@ -51,6 +51,8 @@ final class LayoutTransition {
     static final class Keyboard {
         TimeInterpolator interpolator;
         long duration, start;
+        /** True while a user-controlled (interactive) IME animation drives insets via onProgress. */
+        boolean interactive;
     }
 
     /**
@@ -59,7 +61,7 @@ final class LayoutTransition {
      * as the keyboard is.
      */
     void alignToKeyboard(Keyboard k, long now) {
-        if (curve != KEYBOARD || k.duration <= 0 || now - k.start >= k.duration) return;
+        if (curve != KEYBOARD || k.interactive || k.duration <= 0 || now - k.start >= k.duration) return;
         ime = k.interpolator;
         duration = k.duration;
         delay = 0;
