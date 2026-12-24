@@ -71,6 +71,8 @@ const (
 	featSoundRegion uint64 = 1 << 26
 	// featGPUFrameDone marks a runtime that reads the done token after an extGPUFrame's flags and answers it in msgGPUFrameDone once the GPU has finished the frame, or once the runtime dropped it, so the frame's gpu.FrameFence waits for the GPU; without it Go completes the frame once it is on the pipe.
 	featGPUFrameDone uint64 = 1 << 27
+	// featVideoStream marks a runtime that mounts KindVideoStream (VideoStreamNode), reads extVideoStream, and answers with msgVideoStreamReport.
+	featVideoStream uint64 = 1 << 28
 
 	supportedProtocolFeatures uint64 = featExtendedMessages |
 		featBulkTransfer |
@@ -99,7 +101,8 @@ const (
 		featStyleShadow |
 		featKeyframeFill |
 		featSoundRegion |
-		featGPUFrameDone
+		featGPUFrameDone |
+		featVideoStream
 )
 
 // errIncompatibleProtocol wraps protocol version negotiation failures so callers
@@ -227,7 +230,7 @@ func negotiateHandshake(localVersion, localMinVersion uint32, localFeatures uint
 	features := localFeatures & req.Features
 	if negotiated < 2 {
 		// Legacy v1 protocol does not negotiate v2 extensions.
-		features &^= featMultiSurface | featGenerationFencing | featProcessChannel | featNativeCheckpoint | featTextBatch | featClipboard | featAppShortcuts | featVideoFrames | featInsertText | featEditCommand | featAssetPacks | featPopupMenu | featCommitComposition | featSelectionHighlight | featKeyframeFrameRate | featWordBreak | featImageDecode | featDecoders | featClearTextSelection | featWheelActivation | featMaskImage | featModalBackPreview | featStyleShadow | featKeyframeFill | featSoundRegion | featGPUFrameDone
+		features &^= featMultiSurface | featGenerationFencing | featProcessChannel | featNativeCheckpoint | featTextBatch | featClipboard | featAppShortcuts | featVideoFrames | featInsertText | featEditCommand | featAssetPacks | featPopupMenu | featCommitComposition | featSelectionHighlight | featKeyframeFrameRate | featWordBreak | featImageDecode | featDecoders | featClearTextSelection | featWheelActivation | featMaskImage | featModalBackPreview | featStyleShadow | featKeyframeFill | featSoundRegion | featGPUFrameDone | featVideoStream
 	}
 	reply.Status = handshakeAccepted
 	reply.NegotiatedVersion = negotiated
