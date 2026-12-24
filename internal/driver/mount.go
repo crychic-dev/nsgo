@@ -722,20 +722,20 @@ type MountItem struct {
 	On               bool          // ItemDock, ItemSetLaunchAtLogin, ItemCheckForUpdates, ItemOpenDirectory, ItemReleaseDirectory, ItemWatchPointer, ItemMouseAsTouch
 }
 
-func (m MountItem) Head() *PageHead               { v, _ := m.Payload.(*PageHead); return v }
-func (m MountItem) Address() *PageAddress         { v, _ := m.Payload.(*PageAddress); return v }
-func (m MountItem) Transition() *LayoutTransition { v, _ := m.Payload.(*LayoutTransition); return v }
-func (m MountItem) Input() *InputConfig           { v, _ := m.Payload.(*InputConfig); return v }
-func (m MountItem) Scroll() *ScrollConfig         { v, _ := m.Payload.(*ScrollConfig); return v }
-func (m MountItem) Image() *ImageConfig           { v, _ := m.Payload.(*ImageConfig); return v }
-func (m MountItem) Modal() *ModalConfig           { v, _ := m.Payload.(*ModalConfig); return v }
-func (m MountItem) Alert() *AlertConfig           { v, _ := m.Payload.(*AlertConfig); return v }
-func (m MountItem) Shader() *Shader               { v, _ := m.Payload.(*Shader); return v }
-func (m MountItem) GPU() *GPUViewConfig           { v, _ := m.Payload.(*GPUViewConfig); return v }
+func (m MountItem) Head() *PageHead                 { v, _ := m.Payload.(*PageHead); return v }
+func (m MountItem) Address() *PageAddress           { v, _ := m.Payload.(*PageAddress); return v }
+func (m MountItem) Transition() *LayoutTransition   { v, _ := m.Payload.(*LayoutTransition); return v }
+func (m MountItem) Input() *InputConfig             { v, _ := m.Payload.(*InputConfig); return v }
+func (m MountItem) Scroll() *ScrollConfig           { v, _ := m.Payload.(*ScrollConfig); return v }
+func (m MountItem) Image() *ImageConfig             { v, _ := m.Payload.(*ImageConfig); return v }
+func (m MountItem) Modal() *ModalConfig             { v, _ := m.Payload.(*ModalConfig); return v }
+func (m MountItem) Alert() *AlertConfig             { v, _ := m.Payload.(*AlertConfig); return v }
+func (m MountItem) Shader() *Shader                 { v, _ := m.Payload.(*Shader); return v }
+func (m MountItem) GPU() *GPUViewConfig             { v, _ := m.Payload.(*GPUViewConfig); return v }
 func (m MountItem) VideoStream() *VideoStreamConfig { v, _ := m.Payload.(*VideoStreamConfig); return v }
-func (m MountItem) Keys() []KeyBinding            { v, _ := m.Payload.([]KeyBinding); return v }
-func (m MountItem) TreeOrder() []NodeID           { v, _ := m.Payload.([]NodeID); return v }
-func (m MountItem) Window() *WindowCommand        { v, _ := m.Payload.(*WindowCommand); return v }
+func (m MountItem) Keys() []KeyBinding              { v, _ := m.Payload.([]KeyBinding); return v }
+func (m MountItem) TreeOrder() []NodeID             { v, _ := m.Payload.([]NodeID); return v }
+func (m MountItem) Window() *WindowCommand          { v, _ := m.Payload.(*WindowCommand); return v }
 func (m MountItem) DragSession() *DragSessionConfig {
 	v, _ := m.Payload.(*DragSessionConfig)
 	return v
