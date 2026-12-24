@@ -5209,7 +5209,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 if (n != null && pendingFocusView == n.view) cancelPendingFocus();
                 if (n != null && n.field != null && n.field.hasFocus()) {
                     blurInput(n.field);
-                } else if (n != null && n.view.hasFocus()) {
+                } else if (n != null && n.view.isFocused()) {
                     requestFocus();
                 }
                 break;
@@ -7801,9 +7801,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     private void focusable(Node n) {
         if (n.field != null) return;
         boolean stop = focusStop(n);
-        if (!stop && n.view.hasFocus()) requestFocus();
+        if (!stop && n.view.isFocused()) requestFocus();
         n.view.setFocusable(stop);
-        if (!n.view.hasFocus()) n.view.setFocusableInTouchMode(false);
+        if (!n.view.isFocused()) n.view.setFocusableInTouchMode(false);
         n.view.setDefaultFocusHighlightEnabled(false);
     }
 
