@@ -169,6 +169,12 @@ func naturalOf(src ImageSource) Size {
 	if src.Size == (Size{}) && src.Compressed != nil && src.Compressed.Width > 0 && src.Compressed.Height > 0 {
 		return Size{Width: Points(src.Compressed.Width), Height: Points(src.Compressed.Height)}
 	}
+	if src.Size == (Size{}) && src.Animation != nil {
+		if p := src.Animation.First(); p != nil {
+			b := p.Rect
+			return Size{Width: Points(b.Dx()), Height: Points(b.Dy())}
+		}
+	}
 	if src.Size == (Size{}) && src.Pixels != nil {
 		b := src.Pixels.Rect
 		return Size{Width: Points(b.Dx()), Height: Points(b.Dy())}
@@ -196,6 +202,10 @@ func (cx *Scope) ImageSize(src ImageSource, done func(pixels Size, err error)) {
 	if off := src.Offscreen; off != nil {
 		w, h := off.PixelSize()
 		done(Size{Width: Points(w), Height: Points(h)}, nil)
+		return
+	}
+	if p := src.Animation.First(); p != nil {
+		done(Size{Width: Points(p.Rect.Dx()), Height: Points(p.Rect.Dy())}, nil)
 		return
 	}
 	if p := src.Pixels; p != nil {
@@ -266,7 +276,7 @@ func (cx *Scope) SetImageCacheLimit(maxBytes int64) {
 func (cx *Scope) KeepImage(src ImageSource) (release func()) {
 	owner := cx.current()
 	t := owner.tree()
-	if t == nil || owner.Disposed() || src.Pixels != nil || src.Empty() {
+	if t == nil || owner.Disposed() || src.Pixels != nil || src.Animation != nil || src.Empty() {
 		return func() {}
 	}
 	src = t.pickScale(src)
@@ -364,7 +374,7 @@ func (t *Tree) pickScale(s ImageSource) ImageSource {
 // ratio (untracked) and enforces cx's Access policy for image loads, returning
 // the resolved source for image loaders and gpu.Device.CreateTextureFromSource.
 func PrepareImageSource(cx *Scope, src ImageSource) (ImageSource, error) {
-	if cx == nil || src.Pixels != nil || src.Offscreen != nil {
+	if cx == nil || src.Pixels != nil || src.Animation != nil || src.Offscreen != nil {
 		return cloneImageSource(src), nil
 	}
 	if t := cx.tree(); t != nil {

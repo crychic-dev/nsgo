@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -192,6 +193,33 @@ func TestFrozenPixelsSendTheBufferItself(t *testing.T) {
 	it := pixelsItem(h.commit(), id)
 	if it == nil || it.Source.Pixels == sub || it.Source.Pixels.Rect != image.Rect(0, 0, 2, 2) {
 		t.Fatalf("sent %+v, want a packed copy of the frozen sub-image", it)
+	}
+}
+
+func TestPixelAnimationMeasuresAndDropsPlaceholder(t *testing.T) {
+	f0 := image.NewRGBA(image.Rect(0, 0, 48, 32))
+	f1 := image.NewRGBA(image.Rect(0, 0, 48, 32))
+	anim := &PixelAnimation{
+		Frames: []PixelFrame{{Pixels: f0, Delay: 50 * time.Millisecond}, {Pixels: f1, Delay: 50 * time.Millisecond}},
+	}
+	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		return View{Class: "items-start", Children: []Node{
+			Image{TestID: "anim", Source: ImageSource{Animation: anim}, Placeholder: ImageSource{URI: "asset:ph.png"}},
+		}}
+	})
+	b := h.commit()
+	if got := h.find("anim").frame.Size; got != (Size{Width: 48, Height: 32}) {
+		t.Fatalf("size = %v, want 48x32", got)
+	}
+	id := h.find("anim").id
+	var cfg *driver.ImageConfig
+	for _, it := range b.Items {
+		if it.Kind == driver.ItemImage && it.ID == id {
+			cfg = it.Image()
+		}
+	}
+	if cfg == nil || cfg.Source.Animation != anim || !cfg.Placeholder.Empty() {
+		t.Fatalf("committed config = %+v, want Animation without Placeholder", cfg)
 	}
 }
 

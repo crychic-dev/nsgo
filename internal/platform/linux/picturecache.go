@@ -84,7 +84,8 @@ func (p *picture) nat() *nativePixels {
 // another slice, as one reading it again from its own cache does, finds
 // the decode, and the cache keeps no slice alive.
 type pictureKey struct {
-	sum           uint64 // the bytes' maphash
+	anim          *driver.PixelAnimation // kept alive while cached so pointer identity is unique
+	sum           uint64                 // the bytes' maphash
 	n             int
 	uri           string
 	headers       string
@@ -147,7 +148,7 @@ func (c *pictureCache) setLimit(maxBytes int64) {
 // source that is not cached: one the app draws, compressed texture data, or
 // one with a per-source access validator (ImageSourceCheck).
 func pictureCacheKey(src driver.ImageSource, r decodeRequest) (pictureKey, bool) {
-	if src.Pixels != nil || src.Offscreen != nil || src.Compressed != nil ||
+	if src.Pixels != nil || src.Animation != nil || src.Offscreen != nil || src.Compressed != nil ||
 		(len(src.Data) == 0 && src.URI == "") || driver.ImageSourceCheck(src) != nil {
 		return pictureKey{}, false
 	}

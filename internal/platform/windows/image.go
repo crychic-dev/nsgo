@@ -186,10 +186,76 @@ func (s *imageSlot) alpha(now time.Time) float32 {
 	return float32(min(float64(now.Sub(s.fadeAt))/float64(s.fade), 1))
 }
 
+func (s *imageSlot) showAnimation(src driver.ImageSource, still bool) {
+	if s.load != nil {
+		s.load.cancel()
+		s.load = nil
+	}
+	if s.redecode != nil {
+		s.redecode.cancel()
+		s.redecode = nil
+	}
+	s.asked = 0
+	s.releaseAnimationBitmaps()
+	s.animationFailed = nil
+	anim := src.Animation
+	first := anim.First()
+	if first == nil {
+		s.reset(src)
+		return
+	}
+	w, h := first.Rect.Dx(), first.Rect.Dy()
+	count := len(anim.Frames)
+	if still {
+		count = 1
+	}
+	frames := make([]imagedecode.Frame, 0, count)
+	for i := range count {
+		f := anim.Frames[i]
+		if f.Pixels == nil || f.Pixels.Rect.Dx() != w || f.Pixels.Rect.Dy() != h {
+			continue
+		}
+		p := f.Pixels
+		pix := make([]byte, w*h*4)
+		for y := range h {
+			from := p.PixOffset(p.Rect.Min.X, p.Rect.Min.Y+y)
+			to := y * w * 4
+			for x := range w {
+				sp := p.Pix[from+x*4:]
+				dp := pix[to+x*4:]
+				dp[0], dp[1], dp[2], dp[3] = sp[2], sp[1], sp[0], sp[3]
+			}
+		}
+		delay := f.Delay
+		if delay <= 10*time.Millisecond {
+			delay = 100 * time.Millisecond
+		}
+		frames = append(frames, imagedecode.Frame{Pix: pix, Delay: delay})
+	}
+	if len(frames) == 0 {
+		s.reset(src)
+		return
+	}
+	s.pic.free()
+	s.pic = &picture{
+		width:  w,
+		height: h,
+		frames: frames,
+		plays:  anim.Loops,
+		size:   driver.Size{Width: driver.Points(w), Height: driver.Points(h)},
+	}
+	s.src = src
+	s.frame, s.playing, s.ended = 0, false, false
+	s.bitmapFrame = -1
+	releaseAll(&s.canvasTint)
+	s.releaseShade()
+	s.fade = 0
+}
+
 func sameSource(a, b driver.ImageSource) bool {
 	return a.URI == b.URI && driver.SameImageHeaders(a.Headers, b.Headers) && a.Size == b.Size && len(a.Data) == len(b.Data) &&
 		(len(a.Data) == 0 || &a.Data[0] == &b.Data[0]) && a.Compressed.Same(b.Compressed) &&
-		a.Pixels == b.Pixels && a.Offscreen.Same(b.Offscreen) && a.Version == b.Version
+		a.Pixels == b.Pixels && a.Animation == b.Animation && a.Offscreen.Same(b.Offscreen) && a.Version == b.Version
 }
 
 func decodeCompressedPicture(c *driver.CompressedImage) (*picture, error) {
@@ -209,6 +275,10 @@ func (w *window) setImage(v *view, c *driver.ImageConfig) bool {
 	changed := false
 	switch {
 	case sameSource(v.source.src, c.Source) && (!stillChanged || c.Source.Pixels != nil || c.Source.Offscreen != nil || c.Source.Compressed != nil):
+	case c.Source.Animation != nil:
+		v.source.showAnimation(c.Source, c.Still)
+		w.redrawView(v)
+		w.play(v, &v.source)
 	case c.Source.Pixels != nil:
 		v.source.showPixels(c.Source)
 		w.redrawView(v)

@@ -3816,7 +3816,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 	if n.fx != nil && t.dispatchFx(n, ev) {
 		return
 	}
-	if n.image != nil && (n.image.sent.Source.Pixels != nil || n.image.sent.Source.Offscreen != nil) {
+	if n.image != nil && (n.image.sent.Source.Pixels != nil || n.image.sent.Source.Animation != nil || n.image.sent.Source.Offscreen != nil) {
 		switch ev.Kind {
 		case driver.EventLoadStart, driver.EventProgress, driver.EventLoad, driver.EventError, driver.EventLoadEnd:
 			// Pixels and offscreen drawings load nothing: a backend that shows them through a PNG of its own reports no loads, nor does one of an earlier source.

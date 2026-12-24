@@ -169,6 +169,74 @@ func (s *imageSlot) showPixels(src driver.ImageSource) {
 	s.fade = 0
 }
 
+// showAnimation installs src.Animation on s, sharing decoded pictureData and
+// uploaded GDK textures across views and list cell recycles via pictureCache.
+func (s *imageSlot) showAnimation(src driver.ImageSource, still bool) {
+	s.stopLoads()
+	anim := src.Animation
+	first := anim.First()
+	if first == nil {
+		s.reset(src)
+		return
+	}
+	key := pictureKey{anim: anim, still: still, version: src.Version, natural: src.Size}
+	pic := pictures.get(key)
+	if pic == nil {
+		w, h := first.Rect.Dx(), first.Rect.Dy()
+		frameCount := len(anim.Frames)
+		if still {
+			frameCount = 1
+		}
+		allPacked := true
+		valid := 0
+		for i := range frameCount {
+			px := anim.Frames[i].Pixels
+			if px == nil || px.Rect.Dx() != w || px.Rect.Dy() != h {
+				continue
+			}
+			valid++
+			if !driver.Packed(px) {
+				allPacked = false
+			}
+		}
+		if valid == 0 {
+			s.reset(src)
+			return
+		}
+		frames := make([]imagedecode.Frame, 0, valid)
+		row := 4 * w
+		for i := range frameCount {
+			f := anim.Frames[i]
+			if f.Pixels == nil || f.Pixels.Rect.Dx() != w || f.Pixels.Rect.Dy() != h {
+				continue
+			}
+			var pix []byte
+			if allPacked {
+				pix = f.Pixels.Pix[:row*h]
+			} else {
+				pix = imagedecode.FromPixels(f.Pixels, imagedecode.BGRA).Frames[0].Pix
+			}
+			frames = append(frames, imagedecode.Frame{Pix: pix, Delay: frameDelay(f.Delay)})
+		}
+		built := &picture{
+			width: w,
+			height: h,
+			pix:   frames[0].Pix,
+			rgba:  allPacked,
+			size:  driver.Size{Width: driver.Points(w), Height: driver.Points(h)},
+		}
+		if len(frames) > 1 {
+			built.frames = frames
+			built.plays = anim.Loops
+		}
+		pic = pictures.put(key, built)
+	}
+	s.setPicture(pic)
+	s.src = src
+	s.frame, s.played, s.frameAt = 0, 0, time.Time{}
+	s.fade = 0
+}
+
 // reset stops the slot's load and frees its picture, for src.
 func (s *imageSlot) reset(src driver.ImageSource) {
 	s.stopLoads()
@@ -182,7 +250,7 @@ func (s *imageSlot) reset(src driver.ImageSource) {
 func sameSource(a, b driver.ImageSource) bool {
 	return a.URI == b.URI && driver.SameImageHeaders(a.Headers, b.Headers) && a.Size == b.Size && len(a.Data) == len(b.Data) &&
 		(len(a.Data) == 0 || &a.Data[0] == &b.Data[0]) && a.Compressed.Same(b.Compressed) &&
-		a.Pixels == b.Pixels && a.Offscreen.Same(b.Offscreen) && a.Version == b.Version
+		a.Pixels == b.Pixels && a.Animation == b.Animation && a.Offscreen.Same(b.Offscreen) && a.Version == b.Version
 }
 
 func decodeCompressedPicture(c *driver.CompressedImage) (*picture, error) {
@@ -201,6 +269,9 @@ func (w *window) setImage(v *view, c *driver.ImageConfig) bool {
 	changed := false
 	switch {
 	case sameSource(v.source.src, c.Source) && (!stillChanged || c.Source.Pixels != nil || c.Source.Offscreen != nil || c.Source.Compressed != nil):
+	case c.Source.Animation != nil:
+		v.source.showAnimation(c.Source, c.Still)
+		w.playImage(v)
 	case c.Source.Pixels != nil:
 		v.source.showPixels(c.Source)
 	case c.Source.Offscreen != nil:
@@ -394,7 +465,7 @@ func (w *window) decodeRequest(v *view, s *imageSlot) decodeRequest {
 func (w *window) refitPicture(v *view, s *imageSlot) {
 	p := s.pic
 	if p == nil || p.vector || p.rgba || s.redecode != nil || s.load != nil ||
-		s.src.Compressed != nil || s.src.Pixels != nil || s.src.Offscreen != nil {
+		s.src.Compressed != nil || s.src.Pixels != nil || s.src.Animation != nil || s.src.Offscreen != nil {
 		return
 	}
 	sw, sh := p.sourceSize()

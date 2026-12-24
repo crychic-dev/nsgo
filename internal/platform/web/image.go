@@ -144,14 +144,19 @@ func (s *surface) setImage(v *view, c *driver.ImageConfig) {
 // load installs a pixel frame, renders an offscreen drawing, or starts loading an encoded source.
 // It reports whether the browser began a load.
 func (p *picture) load(s *surface, v *view, src driver.ImageSource, still bool) bool {
-	if sameSource(p.src, src) && (p.still == still || src.Pixels != nil || src.Compressed != nil || src.Offscreen != nil || isSVGSource(src)) {
+	if sameSource(p.src, src) && (p.still == still || src.Pixels != nil || src.Animation != nil || src.Compressed != nil || src.Offscreen != nil || isSVGSource(src)) {
 		p.still = still
 		return false
 	}
 	p.still = still
-	p.src, p.loaded, p.decoded = src, src.Pixels != nil, nil
-	if src.Pixels != nil {
-		b := src.Pixels.Rect
+	px := src.Pixels
+	if px == nil && src.Animation != nil {
+		px = src.Animation.First()
+	}
+	p.src, p.loaded, p.decoded = src, px != nil, nil
+	if px != nil {
+		p.decoded = px
+		b := px.Rect
 		p.pixels = driver.Size{Width: driver.Points(b.Dx()), Height: driver.Points(b.Dy())}
 		if p.bitmap == nil || p.bitmap.colorSpace != src.ColorSpace {
 			p.release()
@@ -226,7 +231,7 @@ func (p *picture) load(s *surface, v *view, src driver.ImageSource, still bool) 
 
 func sameSource(a, b driver.ImageSource) bool {
 	return a.URI == b.URI && driver.SameImageHeaders(a.Headers, b.Headers) && len(a.Data) == len(b.Data) && (len(a.Data) == 0 || &a.Data[0] == &b.Data[0]) &&
-		a.Compressed.Same(b.Compressed) && a.Pixels == b.Pixels && a.Offscreen.Same(b.Offscreen) && a.Version == b.Version &&
+		a.Compressed.Same(b.Compressed) && a.Pixels == b.Pixels && a.Animation == b.Animation && a.Offscreen.Same(b.Offscreen) && a.Version == b.Version &&
 		a.ColorSpace == b.ColorSpace
 }
 
