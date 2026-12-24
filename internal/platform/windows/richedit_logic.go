@@ -9,12 +9,13 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/field"
 )
 
-// Windowless RichEdit (msftedit.dll) COM GUID strings from textserv.h.
+// Windowless RichEdit (msftedit.dll) COM GUID strings from textserv.h and tom.h.
 const (
 	iidTextServicesStr  = "8d33f740-cf58-11ce-a89d-00aa006cadc5"
 	iidTextServices2Str = "8d33f741-cf58-11ce-a89d-00aa006cadc5"
 	iidTextHostStr      = "13e670f4-1a5a-11cf-abeb-00aa00b65ea1"
 	iidTextHost2Str     = "13e670f5-1a5a-11cf-abeb-00aa00b65ea1"
+	iidTextDocumentStr  = "8cc497c0-a1df-11ce-8098-00aa0047be5d"
 )
 
 // Vtable slot indexes for ITextServices / ITextServices2 (textserv.h).
@@ -43,6 +44,12 @@ const (
 	ts2TxGetNaturalSize2 = 21
 	ts2TxDrawD2D         = 22
 	ts2VtblSize          = 23
+)
+
+// Vtable slot indexes for ITextDocument (tom.h).
+const (
+	tdFreeze   = 18
+	tdUnfreeze = 19
 )
 
 // Vtable slot indexes for ITextHost / ITextHost2 (textserv.h).
