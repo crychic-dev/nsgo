@@ -449,8 +449,8 @@ type window struct {
 	windowMove *windowMove
 	// selecting is the selection of an area, and selected the texts
 	// that highlight a part of it (selection.go).
-	selecting        *textselect.Selection
-	selected         []*view
+	selecting          *textselect.Selection
+	selected           []*view
 	touchSel           bool                   // selection was started by touch (shows draggable handles)
 	touchSelDragging   bool                   // finger is dragging a touch selection handle
 	touchSelHandle     driver.SelectionHandle // HandleStart or HandleEnd
