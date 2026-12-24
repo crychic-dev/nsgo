@@ -319,6 +319,9 @@ func fetch(ctx context.Context, update driver.Update, urls []*url.URL, dir, part
 			best, left, wait = n, Retries, RetryWait
 		}
 		if !retry || left <= 0 || quiet()+wait >= Quiet {
+			if gone(errs, len(urls)) {
+				errs = append([]error{driver.ErrUpdateGone}, errs...)
+			}
 			return Verified{}, errors.Join(errs...)
 		}
 		left--
@@ -331,6 +334,19 @@ func fetch(ctx context.Context, update driver.Update, urls []*url.URL, dir, part
 		}
 		wait *= 2
 	}
+}
+
+// gone reports whether errs are an answer of 404 or 410 from each of n sources.
+func gone(errs []error, n int) bool {
+	if len(errs) != n {
+		return false
+	}
+	for _, err := range errs {
+		if s, ok := errors.AsType[statusError](err); !ok || s != 404 && s != 410 {
+			return false
+		}
+	}
+	return true
 }
 
 // choosePatch is the patch of update that makes its package from the installed copy, which PatchBase names, and the copy's path: the one whose base has the copy's size and SHA-256; nil for none.

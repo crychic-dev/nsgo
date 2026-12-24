@@ -20,6 +20,9 @@ const (
 	PhaseReady = core.UpdateReady
 )
 
+// ErrGone is what Download fails with once every source of the update's package answered 404 or 410, as when a later release replaced it: a new check (Find) finds what to download instead.
+var ErrGone = core.ErrUpdateGone
+
 // Update is what a check found (Find). App and Current are the app's name and running version. Release is the newest release the copy takes, its Version "" when Current is the newest, and Releases lists the releases since Current, newest first: Release first, then those it supersedes, whose notes say what changed since, where the feed lists them (Linux, Windows, macOS and Android read them from the release manifest, which keeps as many as nsgo sign feed -keep says).
 //
 // Size is the size of the package this copy downloads and installs itself (Download), 0 when it cannot: then the app offers Release.Page. Restart says the platform prepared the update itself and applies it by restarting, as a web app's reload does, Version "" when it names none. Shown says the platform's own updater showed what it found in windows of its own, as Google Play's in-app update flow does. Managed and Store say who updates the copy where that is not the app (ManagedDevelopment, ManagedChannel, ManagedStore), which is no error. Err says why the check failed.

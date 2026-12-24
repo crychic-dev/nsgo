@@ -204,6 +204,9 @@ func (cx *Scope) setUpdaterProgress(phase UpdatePhase, loaded, total int64) {
 	cx.rt.updater.Set(state)
 }
 
+// ErrUpdateGone is package updater's ErrGone.
+var ErrUpdateGone = driver.ErrUpdateGone
+
 // DownloadUpdate stages an update through the platform's HTTP client.
 func DownloadUpdate(ctx context.Context, update UpdateCheck, dir string, progress func(UpdateDownloadProgress)) (string, error) {
 	if driver.UpdateDownload == nil {
