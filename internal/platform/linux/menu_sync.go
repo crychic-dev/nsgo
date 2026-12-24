@@ -30,6 +30,7 @@ type gtkMenuNode struct {
 	checked    bool
 	action     uintptr // GSimpleAction handle (kept alive by actionGroup)
 	actionName string  // name inside actionGroup (without "win." prefix)
+	shortcut   string  // normalized, "" for none
 	icon       driver.MenuIcon
 	// iconKey identifies the icon's pixels: the icon and, for a template one, the appearance it is tinted for, and the size.
 	iconKey string
@@ -50,7 +51,7 @@ func (l gtkMenuIconLook) key(icon driver.MenuIcon) string {
 
 // sameRow reports whether n's GMenuItem shows what o's does, so the item can stay in its menu.
 func (n *gtkMenuNode) sameRow(o *gtkMenuNode) bool {
-	return n.label == o.label && n.iconKey == o.iconKey
+	return n.label == o.label && n.shortcut == o.shortcut && n.iconKey == o.iconKey
 }
 
 // gtkMenuSection is one separator-delimited GMenu section inside a submenu.
@@ -157,6 +158,7 @@ func buildGTKMenuSections(entries []driver.MenuEntry, language string, speak boo
 func buildGTKMenuLeaf(e *driver.MenuEntry, language string, look gtkMenuIconLook) gtkMenuNode {
 	n := gtkMenuNode{
 		label:    menutext.Label(language, e, ""),
+		shortcut: driver.MenuShortcutKey(*e, false),
 		disabled: e.Disabled,
 		icon:     e.Icon,
 		iconKey:  look.key(e.Icon),
@@ -183,7 +185,7 @@ func buildGTKMenuLeaf(e *driver.MenuEntry, language string, look gtkMenuIconLook
 	return n
 }
 
-// syncGTKMenuItems updates parent's items in place from old to next. When a leaf item keeps its label and action kind, only its GSimpleAction's enabled, state and callback mapping change—parent's GMenu is not touched at all.
+// syncGTKMenuItems updates parent's items in place from old to next. When a leaf item keeps its label, shortcut, icon and action kind, only its GSimpleAction's enabled, state and callback mapping change—parent's GMenu is not touched at all.
 func syncGTKMenuItems(ops gtkMenuOps, parent uintptr, old, next []gtkMenuNode) {
 	common := min(len(old), len(next))
 	pos := int32(0)

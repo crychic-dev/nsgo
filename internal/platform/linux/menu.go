@@ -4,6 +4,7 @@ package linux
 
 import (
 	"fmt"
+	"strings"
 	"unicode"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -205,12 +206,12 @@ func (o gtkMenuBarOps) insertSubmenu(parent uintptr, pos int32, n *gtkMenuNode) 
 		return
 	}
 	if n.icon.Empty() {
-		gMenuInsertSubmenu(parent, pos, cstr(n.label), n.menu)
+		gMenuInsertSubmenu(parent, pos, cstr(menuLabel(n.label)), n.menu)
 		return
 	}
-	item := gMenuItemNewSubmenu(cstr(n.label), n.menu)
+	item := gMenuItemNewSubmenu(cstr(menuLabel(n.label)), n.menu)
 	if item == 0 {
-		gMenuInsertSubmenu(parent, pos, cstr(n.label), n.menu)
+		gMenuInsertSubmenu(parent, pos, cstr(menuLabel(n.label)), n.menu)
 		return
 	}
 	o.w.attachMenuIcon(item, n.icon)
@@ -230,15 +231,16 @@ func (o gtkMenuBarOps) insertItem(parent uintptr, pos int32, n *gtkMenuNode) {
 	}
 	var item uintptr
 	if n.actionName == "" {
-		item = gMenuItemNew(cstr(n.label), nil)
+		item = gMenuItemNew(cstr(menuLabel(n.label)), nil)
 	} else {
-		item = gMenuItemNew(cstr(n.label), cstr("win."+n.actionName))
+		item = gMenuItemNew(cstr(menuLabel(n.label)), cstr("win."+n.actionName))
 		if item != 0 && n.actionKind == gtkMenuActionRadio {
 			// A target its action's state may equal makes GTK draw a radio, checked while it does.
 			gMenuItemSetAttributeValue(item, cstr("target"), gVariantNewString(cstr(radioTarget)))
 		}
 	}
 	if item != 0 {
+		setMenuAccel(item, n.shortcut)
 		o.w.attachMenuIcon(item, n.icon)
 		gMenuInsertItem(parent, pos, item)
 		gObjectUnref(item)
@@ -331,6 +333,7 @@ func shown(e *driver.MenuEntry) bool {
 
 // appendSubmenuItem appends a submenu item with an optional icon to menu.
 func (w *window) appendSubmenuItem(menu uintptr, label string, icon driver.MenuIcon, sub uintptr) {
+	label = menuLabel(label)
 	if icon.Empty() {
 		gMenuAppendSubmenu(menu, cstr(label), sub)
 		return
@@ -347,7 +350,7 @@ func (w *window) appendSubmenuItem(menu uintptr, label string, icon driver.MenuI
 
 // buildItem returns a GMenuItem of e with an action when it has one.
 func (w *window) buildItem(e *driver.MenuEntry) uintptr {
-	label := menutext.Label(w.language, e, "")
+	label := menuLabel(menutext.Label(w.language, e, ""))
 	action := ""
 	if e.ID != 0 {
 		action = w.addAction(e.ID, e.Role, e.Disabled, e.Checkable, e.Checked, e.Radio)
@@ -368,8 +371,49 @@ func (w *window) buildItem(e *driver.MenuEntry) uintptr {
 			gMenuItemSetAttributeValue(item, cstr("target"), gVariantNewString(cstr(radioTarget)))
 		}
 	}
+	if item != 0 {
+		setMenuAccel(item, shortcutOf(e))
+	}
 	w.attachMenuIcon(item, e.Icon)
 	return item
+}
+
+// setMenuAccel has GTK show shortcut beside a GMenuItem's label. The window's key path runs an application menu's item (menuShortcut); GTK runs one itself only while its menu is open.
+func setMenuAccel(item uintptr, shortcut string) {
+	if accel := menuAccel(shortcut); accel != "" {
+		gMenuItemSetAttributeValue(item, cstr("accel"), gVariantNewString(cstr(accel)))
+	}
+}
+
+// menuAccel writes a normalized shortcut as GTK's accelerators are, such as "<Control><Shift>n", or "" for a key GTK has no name for.
+func menuAccel(shortcut string) string {
+	mods, key := driver.SplitKeyStroke(shortcut)
+	if key == "" {
+		return ""
+	}
+	name, ok := portalKeyName(key)
+	if !ok {
+		if r := []rune(key); len(r) == 1 {
+			name = goString(gdkKeyvalName(gdkUnicodeToKeyval(uint32(r[0]))))
+		}
+	}
+	if name == "" {
+		return ""
+	}
+	var accel strings.Builder
+	for _, mod := range mods {
+		switch mod {
+		case "mod", "ctrl":
+			accel.WriteString("<Control>")
+		case "alt":
+			accel.WriteString("<Alt>")
+		case "shift":
+			accel.WriteString("<Shift>")
+		case "meta":
+			accel.WriteString("<Super>")
+		}
+	}
+	return accel.String() + name
 }
 
 // radioTarget is the target of a radio item, and its action's state while it is checked.

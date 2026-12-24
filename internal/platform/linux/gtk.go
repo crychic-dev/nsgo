@@ -298,6 +298,8 @@ var (
 	gMenuItemNewSubmenu        func(*byte, uintptr) uintptr
 	gMenuItemSetIcon           func(uintptr, uintptr)
 	gMenuItemSetAttributeValue func(uintptr, *byte, uintptr)
+	gdkUnicodeToKeyval         func(uint32) uint32
+	gdkKeyvalName              func(uint32) uintptr
 	gBytesIconNew              func(uintptr) uintptr
 	gBytesIconGetType          func() uintptr
 	gtkImageGetType            func() uintptr
@@ -725,6 +727,8 @@ func bind() {
 	purego.RegisterLibFunc(&gMenuItemNewSubmenu, gioLib, "g_menu_item_new_submenu")
 	purego.RegisterLibFunc(&gMenuItemSetIcon, gioLib, "g_menu_item_set_icon")
 	purego.RegisterLibFunc(&gMenuItemSetAttributeValue, gioLib, "g_menu_item_set_attribute_value")
+	purego.RegisterLibFunc(&gdkUnicodeToKeyval, gtkLib, "gdk_unicode_to_keyval")
+	purego.RegisterLibFunc(&gdkKeyvalName, gtkLib, "gdk_keyval_name")
 	purego.RegisterLibFunc(&gBytesIconNew, gioLib, "g_bytes_icon_new")
 	purego.RegisterLibFunc(&gBytesIconGetType, gioLib, "g_bytes_icon_get_type")
 	purego.RegisterLibFunc(&gtkImageGetType, gtkLib, "gtk_image_get_type")
