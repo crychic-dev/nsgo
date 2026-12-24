@@ -7,11 +7,13 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/cuda"
 )
 
-// Importing DMA-BUFs as textures (gpu.ExternalDMABuf, #2296): each import is one plane in a single-plane DRM format, made an EGLImage with EGL_EXT_image_dma_buf_import and bound to a plain GL_TEXTURE_2D with glEGLImageTargetTexture2DOES, so shaders sample it with sampler2D, never samplerExternalOES. A CUDA plane (gpu.ExternalCUDA) is copied into a GL_TEXTURE_2D the context allocates. This file has no build constraint so its logic is tested on every host.
+// Importing DMA-BUFs as textures (gpu.ExternalDMABuf, #2296): each import is one plane in a single-plane DRM format, made an EGLImage with EGL_EXT_image_dma_buf_import and bound to a plain GL_TEXTURE_2D with glEGLImageTargetTexture2DOES, so shaders sample it with sampler2D, never samplerExternalOES. A CUDA plane (gpu.ExternalCUDA) is copied into a GL_TEXTURE_2D the context allocates and registers with CUDA, which goes back to a pool when the import closes. This file has no build constraint so its logic is tested on every host.
 
-// glCUDACopier copies a plane in CUDA device memory into a texture of the current GL context (cuda.Driver).
-type glCUDACopier interface {
-	CopyToGLTexture(src cuda.Plane, texture uint32) error
+// glCUDAInterop registers textures of the current GL context with CUDA and copies planes in CUDA device memory into them (cuda.Driver).
+type glCUDAInterop interface {
+	RegisterGLTexture(ctx uintptr, texture uint32) (*cuda.Registration, error)
+	Copy(reg *cuda.Registration, src cuda.Plane) error
+	Unregister(reg *cuda.Registration) error
 }
 
 // glExternalImporter makes and destroys the EGLImages imported textures are bound to.
@@ -182,31 +184,41 @@ func (c *glGPUContext) importTexture(id driver.GPUID, desc *driver.GPUExternalTe
 	return nil
 }
 
-// importCUDA allocates a GL texture for desc's CUDA plane and copies the plane into it on the GPU.
+// importCUDA copies desc's CUDA plane on the GPU into a registered texture of its size and format: a free one from the pool, or a new one.
 func (c *glGPUContext) importCUDA(id driver.GPUID, desc *driver.GPUExternalTextureDesc) *glGPUError {
 	internalFmt, pixelFmt, pixelType, bgra, ok := glCUDATextureFormat(desc.Format)
 	if !ok {
 		return &glGPUError{code: driver.GPUErrorInvalidDescriptor, message: fmt.Sprintf("CUDA planes cannot be imported as %s", desc.Format)}
 	}
 	c.deleteTexture(id)
-	glID := c.gl.GenTexture()
-	c.gl.BindTexture(gpuGLTexture2D, glID)
-	c.gl.TexParameteri(gpuGLTexture2D, gpuGLTextureBaseLevel, 0)
-	c.gl.TexParameteri(gpuGLTexture2D, gpuGLTextureMaxLevel, 0)
-	c.gl.TexParameteri(gpuGLTexture2D, gpuGLTextureMinFilter, gpuGLNearest)
-	c.gl.TexParameteri(gpuGLTexture2D, gpuGLTextureMagFilter, gpuGLNearest)
-	c.gl.TexParameteri(gpuGLTexture2D, gpuGLTextureWrapS, gpuGLClampToEdge)
-	c.gl.TexParameteri(gpuGLTexture2D, gpuGLTextureWrapT, gpuGLClampToEdge)
-	if bgra {
-		c.gl.TexParameteri(gpuGLTexture2D, gpuGLTextureSwizzleR, gpuGLBlue)
-		c.gl.TexParameteri(gpuGLTexture2D, gpuGLTextureSwizzleB, gpuGLRed)
-	}
-	c.gl.TexImage2D(gpuGLTexture2D, 0, internalFmt, int32(desc.Width), int32(desc.Height), 0, pixelFmt, pixelType, nil)
-	glErr := c.gl.GetError()
-	c.gl.BindTexture(gpuGLTexture2D, 0)
-	if glErr != 0 {
-		c.gl.DeleteTexture(glID)
-		return &glGPUError{code: driver.GPUErrorFailed, message: fmt.Sprintf("allocating a %s texture for a CUDA plane failed with GL error %#x", desc.Format, glErr)}
+	key := cuda.Key{Context: desc.CUDAContext, Format: uint32(desc.Format), Width: desc.Width, Height: desc.Height}
+	pool := c.cudaTextures()
+	glID, reg, ok := pool.Take(key)
+	if !ok {
+		glID = c.gl.GenTexture()
+		c.gl.BindTexture(gpuGLTexture2D, glID)
+		c.gl.TexParameteri(gpuGLTexture2D, gpuGLTextureBaseLevel, 0)
+		c.gl.TexParameteri(gpuGLTexture2D, gpuGLTextureMaxLevel, 0)
+		c.gl.TexParameteri(gpuGLTexture2D, gpuGLTextureMinFilter, gpuGLNearest)
+		c.gl.TexParameteri(gpuGLTexture2D, gpuGLTextureMagFilter, gpuGLNearest)
+		c.gl.TexParameteri(gpuGLTexture2D, gpuGLTextureWrapS, gpuGLClampToEdge)
+		c.gl.TexParameteri(gpuGLTexture2D, gpuGLTextureWrapT, gpuGLClampToEdge)
+		if bgra {
+			c.gl.TexParameteri(gpuGLTexture2D, gpuGLTextureSwizzleR, gpuGLBlue)
+			c.gl.TexParameteri(gpuGLTexture2D, gpuGLTextureSwizzleB, gpuGLRed)
+		}
+		c.gl.TexImage2D(gpuGLTexture2D, 0, internalFmt, int32(desc.Width), int32(desc.Height), 0, pixelFmt, pixelType, nil)
+		glErr := c.gl.GetError()
+		c.gl.BindTexture(gpuGLTexture2D, 0)
+		if glErr != 0 {
+			c.gl.DeleteTexture(glID)
+			return &glGPUError{code: driver.GPUErrorFailed, message: fmt.Sprintf("allocating a %s texture for a CUDA plane failed with GL error %#x", desc.Format, glErr)}
+		}
+		var err error
+		if reg, err = c.cuda.RegisterGLTexture(desc.CUDAContext, glID); err != nil {
+			c.gl.DeleteTexture(glID)
+			return &glGPUError{code: driver.GPUErrorFailed, message: err.Error()}
+		}
 	}
 	src := cuda.Plane{
 		Context:      desc.CUDAContext,
@@ -215,8 +227,8 @@ func (c *glGPUContext) importCUDA(id driver.GPUID, desc *driver.GPUExternalTextu
 		WidthInBytes: desc.Width * desc.Format.BytesPerPixel(),
 		Height:       desc.Height,
 	}
-	if err := c.cuda.CopyToGLTexture(src, glID); err != nil {
-		c.gl.DeleteTexture(glID)
+	if err := c.cuda.Copy(reg, src); err != nil {
+		c.releaseCUDATexture(glID, reg)
 		return &glGPUError{code: driver.GPUErrorFailed, message: err.Error()}
 	}
 	c.textures[id] = &glGPUTexture{
@@ -230,14 +242,35 @@ func (c *glGPUContext) importCUDA(id driver.GPUID, desc *driver.GPUExternalTextu
 		layers:      1,
 		mipLevels:   1,
 		imported:    true,
+		cuda:        reg,
+		cudaKey:     key,
 	}
 	return nil
 }
 
-// deleteTexture deletes texture id and the EGLImage an imported one is bound to.
+// cudaTextures returns the pool of registered textures closed CUDA imports leave.
+func (c *glGPUContext) cudaTextures() *cuda.Pool[uint32] {
+	if c.cudaPool == nil {
+		c.cudaPool = cuda.NewPool(c.releaseCUDATexture)
+	}
+	return c.cudaPool
+}
+
+// releaseCUDATexture unregisters a texture from CUDA, which must precede deleting it, and deletes it.
+func (c *glGPUContext) releaseCUDATexture(glID uint32, reg *cuda.Registration) {
+	_ = c.cuda.Unregister(reg)
+	c.gl.DeleteTexture(glID)
+}
+
+// deleteTexture deletes texture id and the EGLImage an imported one is bound to, or returns a CUDA import's registered texture to the pool.
 func (c *glGPUContext) deleteTexture(id driver.GPUID) {
 	t, ok := c.textures[id]
 	if !ok {
+		return
+	}
+	if t.cuda != nil {
+		c.cudaTextures().Put(t.cudaKey, t.glID, t.cuda)
+		delete(c.textures, id)
 		return
 	}
 	if t.glID != 0 {

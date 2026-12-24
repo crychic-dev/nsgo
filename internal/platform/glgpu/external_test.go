@@ -114,27 +114,58 @@ func TestGLGPUImportTextureBindsAndReleasesEGLImage(t *testing.T) {
 	}
 }
 
-type fakeCUDACopier struct {
-	fail   error
-	copies map[uint32]cuda.Plane
+// fakeCUDA records registrations and copies by GL texture and fails the call named fail.
+type fakeCUDA struct {
+	fail       string
+	registered map[*cuda.Registration]uint32
+	registers  int
+	copies     map[uint32][]cuda.Plane
 }
 
-func (f *fakeCUDACopier) CopyToGLTexture(src cuda.Plane, texture uint32) error {
-	if f.fail != nil {
-		return f.fail
+func (f *fakeCUDA) RegisterGLTexture(ctx uintptr, texture uint32) (*cuda.Registration, error) {
+	if f.fail == "register" {
+		return nil, errors.New("cuda: cuGraphicsGLRegisterImage failed: CUDA_ERROR_INVALID_GRAPHICS_CONTEXT (219)")
+	}
+	if f.registered == nil {
+		f.registered = map[*cuda.Registration]uint32{}
+	}
+	reg := &cuda.Registration{}
+	f.registered[reg] = texture
+	f.registers++
+	return reg, nil
+}
+
+func (f *fakeCUDA) Copy(reg *cuda.Registration, src cuda.Plane) error {
+	if f.fail == "copy" {
+		return errors.New("cuda: cuMemcpy2D failed: CUDA_ERROR_INVALID_VALUE (1)")
+	}
+	tex, ok := f.registered[reg]
+	if !ok {
+		return errors.New("copy into an unregistered texture")
 	}
 	if f.copies == nil {
-		f.copies = map[uint32]cuda.Plane{}
+		f.copies = map[uint32][]cuda.Plane{}
 	}
-	f.copies[texture] = src
+	f.copies[tex] = append(f.copies[tex], src)
 	return nil
+}
+
+func (f *fakeCUDA) Unregister(reg *cuda.Registration) error {
+	delete(f.registered, reg)
+	return nil
+}
+
+func nv12Planes(ptr uint64, w, h uint32) (luma, chroma *driver.GPUExternalTextureDesc) {
+	luma = &driver.GPUExternalTextureDesc{Kind: driver.GPUExternalCUDA, Width: w, Height: h, Format: driver.GPUFormatR8Unorm, CUDAContext: 0xc0, DevicePtr: ptr, Pitch: 2048}
+	chroma = &driver.GPUExternalTextureDesc{Kind: driver.GPUExternalCUDA, Width: w / 2, Height: h / 2, Format: driver.GPUFormatRG8Unorm, CUDAContext: 0xc0, DevicePtr: ptr + 2048*uint64(h), Pitch: 2048}
+	return luma, chroma
 }
 
 func TestGLGPUImportCUDACopiesIntoOwnTexture(t *testing.T) {
 	gl := newMockGL()
-	cp := &fakeCUDACopier{}
+	cu := &fakeCUDA{}
 	ctx := newGLGPUContext(gl, false, 1, driver.DefaultGPULimits(), driver.GPUFeatures{ImportCUDA: true})
-	ctx.cuda = cp
+	ctx.SetCUDA(cu)
 	luma := &driver.GPUExternalTextureDesc{Kind: driver.GPUExternalCUDA, Width: 1920, Height: 1080, Format: driver.GPUFormatR16Unorm, CUDAContext: 0xc0, DevicePtr: 0x7000_0000, Pitch: 4096}
 	chroma := &driver.GPUExternalTextureDesc{Kind: driver.GPUExternalCUDA, Width: 960, Height: 540, Format: driver.GPUFormatRG16Unorm, CUDAContext: 0xc0, DevicePtr: 0x7000_0000 + 4096*1088, Pitch: 4096}
 	_, errs := ctx.executeFrame(driver.GPUFrame{Ops: []driver.GPUResourceOp{
@@ -149,11 +180,11 @@ func TestGLGPUImportCUDACopiesIntoOwnTexture(t *testing.T) {
 	if y == nil || uv == nil || !y.imported || y.internalFmt != gpuGLR16 || uv.internalFmt != gpuGLRG16 || uv.width != 960 {
 		t.Fatalf("textures = %+v", ctx.textures)
 	}
-	if got := cp.copies[y.glID]; got != (cuda.Plane{Context: 0xc0, DevicePtr: 0x7000_0000, Pitch: 4096, WidthInBytes: 3840, Height: 1080}) {
-		t.Errorf("luma copy = %+v", got)
+	if got := cu.copies[y.glID]; len(got) != 1 || got[0] != (cuda.Plane{Context: 0xc0, DevicePtr: 0x7000_0000, Pitch: 4096, WidthInBytes: 3840, Height: 1080}) {
+		t.Errorf("luma copies = %+v", got)
 	}
-	if got := cp.copies[uv.glID]; got.DevicePtr != chroma.DevicePtr || got.WidthInBytes != 3840 || got.Height != 540 {
-		t.Errorf("chroma copy = %+v", got)
+	if got := cu.copies[uv.glID]; len(got) != 1 || got[0].DevicePtr != chroma.DevicePtr || got[0].WidthInBytes != 3840 || got[0].Height != 540 {
+		t.Errorf("chroma copies = %+v", got)
 	}
 	if len(gl.texUploads) != 0 || len(gl.eglImageTargets) != 0 {
 		t.Fatalf("a CUDA import was uploaded from the CPU or bound to an EGLImage: %+v %+v", gl.texUploads, gl.eglImageTargets)
@@ -161,19 +192,6 @@ func TestGLGPUImportCUDACopiesIntoOwnTexture(t *testing.T) {
 	if ctx.ImportedTextureCount() != 2 {
 		t.Errorf("ImportedTextureCount = %d, want 2", ctx.ImportedTextureCount())
 	}
-	ctx.executeFrame(driver.GPUFrame{Ops: []driver.GPUResourceOp{{Kind: driver.GPUOpDestroyTexture, ID: 1}}}, 0, 8, 8)
-	if len(gl.liveTextures) != 1 {
-		t.Fatalf("after destroy: textures %v", gl.liveTextures)
-	}
-
-	cp.fail = errors.New("cuda: cuGraphicsGLRegisterImage failed: CUDA_ERROR_INVALID_GRAPHICS_CONTEXT (219)")
-	if err := ctx.importTexture(3, luma); err == nil || err.code != driver.GPUErrorFailed || !strings.Contains(err.message, "INVALID_GRAPHICS_CONTEXT") {
-		t.Fatalf("failed copy = %+v", err)
-	}
-	if _, ok := ctx.textures[3]; ok || len(gl.liveTextures) != 1 {
-		t.Fatalf("a failed copy left texture 3 or its GL texture: %v", gl.liveTextures)
-	}
-	cp.fail = nil
 	if err := ctx.importTexture(4, &driver.GPUExternalTextureDesc{Kind: driver.GPUExternalCUDA, Width: 4, Height: 4, Format: driver.GPUFormatRGBA16Float, CUDAContext: 1, DevicePtr: 1, Pitch: 32}); err == nil || err.code != driver.GPUErrorInvalidDescriptor {
 		t.Fatalf("RGBA16Float CUDA plane = %+v", err)
 	}
@@ -182,6 +200,97 @@ func TestGLGPUImportCUDACopiesIntoOwnTexture(t *testing.T) {
 	plain := newGLGPUContext(newMockGL(), false, 1, driver.DefaultGPULimits(), driver.GPUFeatures{})
 	if err := plain.importTexture(1, luma); err == nil || err.code != driver.GPUErrorUnsupported {
 		t.Fatalf("import without CUDA = %+v", err)
+	}
+}
+
+func TestGLGPUImportCUDAReusesRegisteredTextures(t *testing.T) {
+	gl := newMockGL()
+	cu := &fakeCUDA{}
+	ctx := newGLGPUContext(gl, false, 1, driver.DefaultGPULimits(), driver.GPUFeatures{ImportCUDA: true})
+	ctx.SetCUDA(cu)
+	// A video's frames: each imports its two planes, and the frame before closes them once presented.
+	var ids []driver.GPUID
+	for frame := range 30 {
+		luma, chroma := nv12Planes(0x7000_0000+uint64(frame)<<24, 1920, 1080)
+		y, uv := driver.GPUID(2*frame+1), driver.GPUID(2*frame+2)
+		ops := []driver.GPUResourceOp{
+			{Kind: driver.GPUOpImportTexture, ID: y, External: luma},
+			{Kind: driver.GPUOpImportTexture, ID: uv, External: chroma},
+		}
+		if len(ids) >= 4 {
+			ops = append(ops, driver.GPUResourceOp{Kind: driver.GPUOpDestroyTexture, ID: ids[0]}, driver.GPUResourceOp{Kind: driver.GPUOpDestroyTexture, ID: ids[1]})
+			ids = ids[2:]
+		}
+		ids = append(ids, y, uv)
+		if _, errs := ctx.executeFrame(driver.GPUFrame{Ops: ops}, 0, 8, 8); len(errs) != 0 {
+			t.Fatalf("frame %d: %+v", frame, errs)
+		}
+	}
+	// Two frames are live and one frame's planes wait in the pool, so six textures ever get registered.
+	if cu.registers != 6 || len(cu.registered) != 6 || len(gl.liveTextures) != 6 {
+		t.Fatalf("registrations %d (%d live), GL textures %d; want 6 of each", cu.registers, len(cu.registered), len(gl.liveTextures))
+	}
+	copies := 0
+	for _, c := range cu.copies {
+		copies += len(c)
+	}
+	if copies != 60 || ctx.cudaPool.Len() != 2 {
+		t.Fatalf("copies %d, free %d; want 60 and 2", copies, ctx.cudaPool.Len())
+	}
+
+	// The video shrinks: the old size's textures are unregistered as their frames close or the next import misses.
+	for frame := range 3 {
+		luma, chroma := nv12Planes(0x9000_0000, 1280, 720)
+		y, uv := driver.GPUID(100+2*frame), driver.GPUID(101+2*frame)
+		ops := []driver.GPUResourceOp{
+			{Kind: driver.GPUOpImportTexture, ID: y, External: luma},
+			{Kind: driver.GPUOpImportTexture, ID: uv, External: chroma},
+			{Kind: driver.GPUOpDestroyTexture, ID: ids[0]},
+			{Kind: driver.GPUOpDestroyTexture, ID: ids[1]},
+		}
+		ids = append(ids[2:], y, uv)
+		ctx.executeFrame(driver.GPUFrame{Ops: ops}, 0, 8, 8)
+	}
+	if cu.registers != 12 || len(cu.registered) != 6 || len(gl.liveTextures) != 6 || ctx.cudaPool.Len() != 2 {
+		t.Fatalf("after shrinking: %d registrations (%d live), %d GL textures, %d free; want 12, 6, 6, 2", cu.registers, len(cu.registered), len(gl.liveTextures), ctx.cudaPool.Len())
+	}
+	for id, tex := range ctx.textures {
+		if tex.width != 1280 && tex.width != 640 {
+			t.Errorf("texture %d is %dx%d after the size change", id, tex.width, tex.height)
+		}
+	}
+
+	// Closing the device unregisters and deletes every texture, free or live.
+	ctx.destroyAll()
+	if len(cu.registered) != 0 || len(gl.liveTextures) != 0 || ctx.cudaPool.Len() != 0 {
+		t.Fatalf("leak after destroyAll: %d registered, %d GL textures, %d free", len(cu.registered), len(gl.liveTextures), ctx.cudaPool.Len())
+	}
+}
+
+func TestGLGPUImportCUDAUnwindsFailures(t *testing.T) {
+	gl := newMockGL()
+	cu := &fakeCUDA{fail: "register"}
+	ctx := newGLGPUContext(gl, false, 1, driver.DefaultGPULimits(), driver.GPUFeatures{ImportCUDA: true})
+	ctx.SetCUDA(cu)
+	luma, _ := nv12Planes(0x7000_0000, 64, 64)
+	if err := ctx.importTexture(1, luma); err == nil || err.code != driver.GPUErrorFailed || !strings.Contains(err.message, "INVALID_GRAPHICS_CONTEXT") {
+		t.Fatalf("failed registration = %+v", err)
+	}
+	if len(gl.liveTextures) != 0 || len(ctx.textures) != 0 {
+		t.Fatalf("a failed registration left GL textures %v", gl.liveTextures)
+	}
+	// A failed copy unregisters and deletes the texture rather than pooling one whose contents are unknown.
+	cu.fail = ""
+	if err := ctx.importTexture(1, luma); err != nil {
+		t.Fatal(err)
+	}
+	ctx.deleteTexture(1)
+	cu.fail = "copy"
+	if err := ctx.importTexture(2, luma); err == nil || err.code != driver.GPUErrorFailed {
+		t.Fatalf("failed copy = %+v", err)
+	}
+	if len(gl.liveTextures) != 0 || len(cu.registered) != 0 || ctx.cudaPool.Len() != 0 || len(ctx.textures) != 0 {
+		t.Fatalf("after a failed copy: GL textures %v, %d registered, %d free", gl.liveTextures, len(cu.registered), ctx.cudaPool.Len())
 	}
 }
 

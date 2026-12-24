@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/cuda"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 	"github.com/nsgo-dev/nsgo/internal/shaderir/glsl"
 )
@@ -375,6 +376,9 @@ type glGPUTexture struct {
 	// imported marks a texture GPUOpImportTexture opened, which is only sampled; eglImage is the EGLImage an imported DMA-BUF is bound to.
 	imported bool
 	eglImage uintptr
+	// cuda is a CUDA import's registration, which deleteTexture returns to cudaPool with the texture under cudaKey.
+	cuda    *cuda.Registration
+	cudaKey cuda.Key
 }
 
 type glGPUSampler struct {
@@ -440,8 +444,9 @@ type glGPUContext struct {
 	features        driver.GPUFeatures
 	// importer makes EGLImages of DMA-BUFs; nil where GTK's context is not EGL.
 	importer glExternalImporter
-	// cuda copies CUDA planes into textures; nil where no CUDA device drives the context.
-	cuda             glCUDACopier
+	// cuda copies CUDA planes into textures, nil where no CUDA device drives the context; cudaPool keeps the registered textures closed imports leave.
+	cuda             glCUDAInterop
+	cudaPool         *cuda.Pool[uint32]
 	defaultBlobCache driver.GPUPipelineBlobCache
 
 	buffers          map[driver.GPUID]*glGPUBuffer
@@ -650,6 +655,9 @@ func (c *glGPUContext) destroyAll() {
 	}
 	for id := range c.textures {
 		c.deleteTexture(id)
+	}
+	if c.cudaPool != nil {
+		c.cudaPool.Clear()
 	}
 	for id, s := range c.samplers {
 		if s.glID != 0 {

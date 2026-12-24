@@ -281,10 +281,20 @@ type d3d11TextureHandle struct {
 	// shared is the shared texture an imported plane views, and mutex its IDXGIKeyedMutex (gpu_external.go).
 	shared *d3d11SharedTexture
 	mutex  *comObject
+	// cudaReg is a CUDA import's registration; Release returns the texture to cudaPool under cudaKey instead of releasing it (gpu_external.go).
+	cudaReg  *cuda.Registration
+	cudaKey  cuda.Key
+	cudaPool *cuda.Pool[*d3d11TextureHandle]
 }
 
 func (t *d3d11TextureHandle) Release() {
 	if t == nil {
+		return
+	}
+	if t.cudaReg != nil && t.cudaPool != nil {
+		pool := t.cudaPool
+		t.cudaPool = nil
+		pool.Put(t.cudaKey, t, t.cudaReg)
 		return
 	}
 	for k, r := range t.sliceRTVs {
@@ -362,8 +372,9 @@ type d3d11NativeOps struct {
 	own *gfx
 	// shared holds each shared texture opened during the current Submit, by NT handle, cleared by EndImportBatch (gpu_external.go).
 	shared map[uintptr]*d3d11SharedTexture
-	// cuda copies CUDA planes into textures; nil unless SupportsCUDAImport found a CUDA device driving the device.
-	cuda *cuda.Driver
+	// cuda copies CUDA planes into textures, nil unless SupportsCUDAImport found a CUDA device driving the device; cudaPool keeps the registered textures closed imports leave.
+	cuda     *cuda.Driver
+	cudaPool *cuda.Pool[*d3d11TextureHandle]
 }
 
 // devices returns the devices n draws with: its own, or the main thread's.

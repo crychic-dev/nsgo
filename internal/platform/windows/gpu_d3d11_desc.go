@@ -1631,9 +1631,10 @@ type d3dFeatureLevelOps interface {
 	FeatureLevel() uint32
 }
 
-// d3dCUDAOps is implemented by d3d11NativeOps (and test fakes) to report whether a CUDA device drives the Direct3D 11 device, so GPUOpImportTexture takes gpu.ExternalCUDA planes.
+// d3dCUDAOps is implemented by d3d11NativeOps (and test fakes) to report whether a CUDA device drives the Direct3D 11 device, so GPUOpImportTexture takes gpu.ExternalCUDA planes, and to release the registered textures closed imports left.
 type d3dCUDAOps interface {
 	SupportsCUDAImport() bool
+	ReleaseCUDAPool()
 }
 
 // d3dNativeOps abstracts the Windows COM calls so d3dGPUController can run identically on real Direct3D 11 (gpu.go) and on pure-Go host unit tests.
@@ -1943,6 +1944,9 @@ func (c *d3dGPUController) releaseResourcesOnly() {
 			t.handle.Release()
 		}
 		delete(c.textures, id)
+	}
+	if cu, ok := c.ops.(d3dCUDAOps); ok {
+		cu.ReleaseCUDAPool()
 	}
 	for id, b := range c.buffers {
 		if b.handle != nil {

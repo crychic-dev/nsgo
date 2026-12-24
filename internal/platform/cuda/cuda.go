@@ -145,38 +145,109 @@ type Plane struct {
 	Height       uint32
 }
 
-// CopyToGLTexture copies src into the GL_TEXTURE_2D texture, which the OpenGL context current on the calling thread owns. CUDA orders the copy after the GL commands issued before it and before those issued after it.
-func (d *Driver) CopyToGLTexture(src Plane, texture uint32) error {
+// Registration is a texture registered with CUDA in one context, which copies map, fill and unmap until Unregister.
+type Registration struct {
+	ctx, res uintptr
+}
+
+// RegisterGLTexture registers the GL_TEXTURE_2D texture of the OpenGL context current on the calling thread in the CUcontext ctx, for copies that overwrite all of it.
+func (d *Driver) RegisterGLTexture(ctx uintptr, texture uint32) (*Registration, error) {
 	if d.fn.glRegisterImage == nil {
-		return errors.New("cuda: libcuda has no OpenGL interop")
+		return nil, errors.New("cuda: libcuda has no OpenGL interop")
 	}
-	return d.copyPlane(src, "cuGraphicsGLRegisterImage", func(res *uintptr) result {
+	return d.register(ctx, "cuGraphicsGLRegisterImage", func(res *uintptr) result {
 		return d.fn.glRegisterImage(res, texture, glTexture2D, registerFlagsNone)
 	})
 }
 
-// CopyToD3D11Texture copies src into the ID3D11Texture2D texture. CUDA orders the copy after the Direct3D 11 commands issued before it and before those issued after it.
-func (d *Driver) CopyToD3D11Texture(src Plane, texture uintptr) error {
+// RegisterD3D11Texture registers the ID3D11Texture2D texture in the CUcontext ctx, for copies that overwrite all of it.
+func (d *Driver) RegisterD3D11Texture(ctx, texture uintptr) (*Registration, error) {
 	if d.fn.d3d11RegisterResource == nil {
-		return errors.New("cuda: libcuda has no Direct3D 11 interop")
+		return nil, errors.New("cuda: libcuda has no Direct3D 11 interop")
 	}
-	return d.copyPlane(src, "cuGraphicsD3D11RegisterResource", func(res *uintptr) result {
+	return d.register(ctx, "cuGraphicsD3D11RegisterResource", func(res *uintptr) result {
 		return d.fn.d3d11RegisterResource(res, texture, registerFlagsNone)
 	})
 }
 
-// copyPlane registers the texture register names in src's context, maps it, copies src into its array and releases it again, as each import copies once.
-func (d *Driver) copyPlane(src Plane, registerName string, register func(*uintptr) result) (err error) {
-	if src.Context == 0 || src.DevicePtr == 0 {
-		return errors.New("cuda: a plane needs a context and a device pointer")
+func (d *Driver) register(ctx uintptr, name string, register func(*uintptr) result) (*Registration, error) {
+	if ctx == 0 {
+		return nil, errors.New("cuda: a registration needs a context")
+	}
+	reg := &Registration{ctx: ctx}
+	err := d.inContext(ctx, func() error {
+		if r := register(&reg.res); r != success {
+			return d.error(name, r)
+		}
+		if r := d.fn.graphicsSetMapFlags(reg.res, mapFlagsWriteDiscard); r != success {
+			d.fn.graphicsUnregister(reg.res)
+			return d.error("cuGraphicsResourceSetMapFlags", r)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return reg, nil
+}
+
+// Copy maps reg, copies src into its array on the GPU and unmaps it. CUDA orders the copy after the graphics commands issued before it and before those issued after it.
+func (d *Driver) Copy(reg *Registration, src Plane) error {
+	if reg == nil || src.Context != reg.ctx {
+		return errors.New("cuda: a plane is copied only into a texture registered in its context")
+	}
+	if src.DevicePtr == 0 {
+		return errors.New("cuda: a plane needs a device pointer")
 	}
 	if src.Pitch < src.WidthInBytes {
 		return fmt.Errorf("cuda: pitch %d is shorter than a row of %d bytes", src.Pitch, src.WidthInBytes)
 	}
+	return d.inContext(reg.ctx, func() (err error) {
+		res := reg.res
+		if r := d.fn.graphicsMapResources(interopResourceCount, &res, defaultStream); r != success {
+			return d.error("cuGraphicsMapResources", r)
+		}
+		defer func() {
+			if r := d.fn.graphicsUnmapResources(interopResourceCount, &res, defaultStream); r != success && err == nil {
+				err = d.error("cuGraphicsUnmapResources", r)
+			}
+		}()
+		var array uintptr
+		if r := d.fn.graphicsMappedArray(&array, res, mappedArrayIndex, mappedArrayMipLevel); r != success {
+			return d.error("cuGraphicsSubResourceGetMappedArray", r)
+		}
+		p := memcpy2D{
+			srcMemoryType: memoryTypeDevice,
+			srcDevice:     src.DevicePtr,
+			srcPitch:      uintptr(src.Pitch),
+			dstMemoryType: memoryTypeArray,
+			dstArray:      array,
+			widthInBytes:  uintptr(src.WidthInBytes),
+			height:        uintptr(src.Height),
+		}
+		if r := d.fn.memcpy2D(&p); r != success {
+			return d.error("cuMemcpy2D", r)
+		}
+		return nil
+	})
+}
+
+// Unregister releases reg; unregister a texture before deleting it.
+func (d *Driver) Unregister(reg *Registration) error {
+	return d.inContext(reg.ctx, func() error {
+		if r := d.fn.graphicsUnregister(reg.res); r != success {
+			return d.error("cuGraphicsUnregisterResource", r)
+		}
+		return nil
+	})
+}
+
+// inContext runs f with ctx current on the calling thread.
+func (d *Driver) inContext(ctx uintptr, f func() error) (err error) {
 	// A context is current per OS thread, so the pop must run on the thread of the push.
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	if r := d.fn.ctxPushCurrent(src.Context); r != success {
+	if r := d.fn.ctxPushCurrent(ctx); r != success {
 		return d.error("cuCtxPushCurrent", r)
 	}
 	defer func() {
@@ -185,43 +256,7 @@ func (d *Driver) copyPlane(src Plane, registerName string, register func(*uintpt
 			err = d.error("cuCtxPopCurrent", r)
 		}
 	}()
-	var res uintptr
-	if r := register(&res); r != success {
-		return d.error(registerName, r)
-	}
-	defer func() {
-		if r := d.fn.graphicsUnregister(res); r != success && err == nil {
-			err = d.error("cuGraphicsUnregisterResource", r)
-		}
-	}()
-	if r := d.fn.graphicsSetMapFlags(res, mapFlagsWriteDiscard); r != success {
-		return d.error("cuGraphicsResourceSetMapFlags", r)
-	}
-	if r := d.fn.graphicsMapResources(interopResourceCount, &res, defaultStream); r != success {
-		return d.error("cuGraphicsMapResources", r)
-	}
-	defer func() {
-		if r := d.fn.graphicsUnmapResources(interopResourceCount, &res, defaultStream); r != success && err == nil {
-			err = d.error("cuGraphicsUnmapResources", r)
-		}
-	}()
-	var array uintptr
-	if r := d.fn.graphicsMappedArray(&array, res, mappedArrayIndex, mappedArrayMipLevel); r != success {
-		return d.error("cuGraphicsSubResourceGetMappedArray", r)
-	}
-	p := memcpy2D{
-		srcMemoryType: memoryTypeDevice,
-		srcDevice:     src.DevicePtr,
-		srcPitch:      uintptr(src.Pitch),
-		dstMemoryType: memoryTypeArray,
-		dstArray:      array,
-		widthInBytes:  uintptr(src.WidthInBytes),
-		height:        uintptr(src.Height),
-	}
-	if r := d.fn.memcpy2D(&p); r != success {
-		return d.error("cuMemcpy2D", r)
-	}
-	return nil
+	return f()
 }
 
 // error describes the CUresult r a call returned by its name, such as CUDA_ERROR_INVALID_GRAPHICS_CONTEXT.

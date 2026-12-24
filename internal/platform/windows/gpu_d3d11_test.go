@@ -867,11 +867,13 @@ func TestD3D11ControllerImportsTexturesAndHoldsKeyedMutexWhileDrawing(t *testing
 // fakeD3DCUDAOps reports a CUDA device driving the device and records the imports it is handed.
 type fakeD3DCUDAOps struct {
 	fakeD3D11Ops
-	cuda    bool
-	handled []driver.GPUExternalTextureDesc
+	cuda         bool
+	handled      []driver.GPUExternalTextureDesc
+	poolReleases int
 }
 
 func (f *fakeD3DCUDAOps) SupportsCUDAImport() bool { return f.cuda }
+func (f *fakeD3DCUDAOps) ReleaseCUDAPool()         { f.poolReleases++ }
 
 func (f *fakeD3DCUDAOps) ImportTexture(desc driver.GPUExternalTextureDesc) (d3dReleaser, d3d11Texture2DDesc, uint32, error) {
 	f.handled = append(f.handled, desc)
@@ -906,8 +908,8 @@ func TestD3D11ControllerReportsAndImportsCUDAPlanes(t *testing.T) {
 			t.Fatalf("texture = %+v", ctrl.textures[1])
 		}
 		ctrl.Release()
-		if ops.alive != 0 {
-			t.Fatalf("leak: alive = %d", ops.alive)
+		if ops.alive != 0 || ops.poolReleases != 1 {
+			t.Fatalf("leak: alive = %d, pool released %d times", ops.alive, ops.poolReleases)
 		}
 	}
 }

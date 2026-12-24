@@ -116,41 +116,68 @@ func TestMemcpy2DLayout(t *testing.T) {
 	}
 }
 
-func TestCopyToGLTexture(t *testing.T) {
+func TestRegisterCopyUnregister(t *testing.T) {
 	f := &fakeDriver{}
 	d := f.driver()
-	src := Plane{Context: 0xc0, DevicePtr: 0x7000_0000, Pitch: 2048, WidthInBytes: 1920, Height: 1080}
-	if err := d.CopyToGLTexture(src, 5); err != nil {
+	reg, err := d.RegisterGLTexture(0xc0, 5)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"push", "register", "flags", "map", "array", "copy", "unmap", "unregister", "pop"}; !slices.Equal(f.calls, want) {
+	src := Plane{Context: 0xc0, DevicePtr: 0x7000_0000, Pitch: 2048, WidthInBytes: 1920, Height: 1080}
+	for range 2 {
+		if err := d.Copy(reg, src); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := d.Unregister(reg); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"push", "register", "flags", "pop", "push", "map", "array", "copy", "unmap", "pop", "push", "map", "array", "copy", "unmap", "pop", "push", "unregister", "pop"}
+	if !slices.Equal(f.calls, want) {
 		t.Fatalf("calls = %v, want %v", f.calls, want)
 	}
-	want := memcpy2D{srcMemoryType: memoryTypeDevice, srcDevice: 0x7000_0000, srcPitch: 2048, dstMemoryType: memoryTypeArray, dstArray: 0x99, widthInBytes: 1920, height: 1080}
-	if f.copied != want || f.glTex != 5 || len(f.current) != 0 {
+	wantCopy := memcpy2D{srcMemoryType: memoryTypeDevice, srcDevice: 0x7000_0000, srcPitch: 2048, dstMemoryType: memoryTypeArray, dstArray: 0x99, widthInBytes: 1920, height: 1080}
+	if f.copied != wantCopy || f.glTex != 5 || len(f.current) != 0 {
 		t.Fatalf("copied %+v into texture %d, contexts left %v", f.copied, f.glTex, f.current)
 	}
 }
 
-func TestCopyUnwindsOnFailure(t *testing.T) {
-	src := Plane{Context: 0xc0, DevicePtr: 0x1000, Pitch: 64, WidthInBytes: 64, Height: 4}
+func TestRegisterAndCopyUnwindOnFailure(t *testing.T) {
 	for fail, want := range map[string][]string{
 		"push":     {"push"},
 		"register": {"push", "register", "pop"},
-		"map":      {"push", "register", "flags", "map", "unregister", "pop"},
-		"copy":     {"push", "register", "flags", "map", "array", "copy", "unmap", "unregister", "pop"},
-		"unmap":    {"push", "register", "flags", "map", "array", "copy", "unmap", "unregister", "pop"},
+		"flags":    {"push", "register", "flags", "unregister", "pop"},
 	} {
 		f := &fakeDriver{fail: fail}
-		err := f.driver().CopyToD3D11Texture(src, 0xd3d)
-		if err == nil || !strings.Contains(err.Error(), "CUDA_ERROR_INVALID_GRAPHICS_CONTEXT") {
-			t.Errorf("%s failing: err = %v", fail, err)
+		reg, err := f.driver().RegisterD3D11Texture(0xc0, 0xd3d)
+		if reg != nil || err == nil || !strings.Contains(err.Error(), "CUDA_ERROR_INVALID_GRAPHICS_CONTEXT") {
+			t.Errorf("register with %s failing = %v, %v", fail, reg, err)
 		}
 		if !slices.Equal(f.calls, want) {
-			t.Errorf("%s failing: calls = %v, want %v", fail, f.calls, want)
+			t.Errorf("register with %s failing: calls = %v, want %v", fail, f.calls, want)
 		}
-		if fail != "push" && len(f.current) != 0 {
-			t.Errorf("%s failing: context %v left current", fail, f.current)
+	}
+	src := Plane{Context: 0xc0, DevicePtr: 0x1000, Pitch: 64, WidthInBytes: 64, Height: 4}
+	for fail, want := range map[string][]string{
+		"map":   {"push", "map", "pop"},
+		"array": {"push", "map", "array", "unmap", "pop"},
+		"copy":  {"push", "map", "array", "copy", "unmap", "pop"},
+		"unmap": {"push", "map", "array", "copy", "unmap", "pop"},
+		"pop":   {"push", "map", "array", "copy", "unmap", "pop"},
+	} {
+		f := &fakeDriver{}
+		d := f.driver()
+		reg, err := d.RegisterD3D11Texture(0xc0, 0xd3d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.calls, f.fail = nil, fail
+		err = d.Copy(reg, src)
+		if err == nil || !strings.Contains(err.Error(), "CUDA_ERROR_INVALID_GRAPHICS_CONTEXT") {
+			t.Errorf("copy with %s failing: err = %v", fail, err)
+		}
+		if !slices.Equal(f.calls, want) || len(f.current) != 0 {
+			t.Errorf("copy with %s failing: calls = %v, want %v, contexts left %v", fail, f.calls, want, f.current)
 		}
 	}
 }
@@ -158,14 +185,22 @@ func TestCopyUnwindsOnFailure(t *testing.T) {
 func TestCopyRejectsBadPlanes(t *testing.T) {
 	f := &fakeDriver{}
 	d := f.driver()
+	reg, err := d.RegisterGLTexture(1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.calls = nil
 	for name, src := range map[string]Plane{
-		"no context":  {DevicePtr: 1, Pitch: 4, WidthInBytes: 4, Height: 1},
-		"no pointer":  {Context: 1, Pitch: 4, WidthInBytes: 4, Height: 1},
-		"short pitch": {Context: 1, DevicePtr: 1, Pitch: 3, WidthInBytes: 4, Height: 1},
+		"other context": {Context: 2, DevicePtr: 1, Pitch: 4, WidthInBytes: 4, Height: 1},
+		"no pointer":    {Context: 1, Pitch: 4, WidthInBytes: 4, Height: 1},
+		"short pitch":   {Context: 1, DevicePtr: 1, Pitch: 3, WidthInBytes: 4, Height: 1},
 	} {
-		if err := d.CopyToGLTexture(src, 1); err == nil {
+		if err := d.Copy(reg, src); err == nil {
 			t.Errorf("%s was accepted", name)
 		}
+	}
+	if _, err := d.RegisterGLTexture(0, 1); err == nil {
+		t.Error("a registration without a context was accepted")
 	}
 	if len(f.calls) != 0 {
 		t.Errorf("rejected planes reached the driver: %v", f.calls)
@@ -185,8 +220,8 @@ func TestInteropDevices(t *testing.T) {
 	if d.drivesCurrentGL() {
 		t.Error("a library without GL interop was reported as driving the GL context")
 	}
-	if err := d.CopyToGLTexture(Plane{Context: 1, DevicePtr: 1, Pitch: 4, WidthInBytes: 4, Height: 1}, 1); err == nil {
-		t.Error("a copy without GL interop was accepted")
+	if _, err := d.RegisterGLTexture(1, 1); err == nil {
+		t.Error("a registration without GL interop was accepted")
 	}
 }
 
