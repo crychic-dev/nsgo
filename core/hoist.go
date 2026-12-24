@@ -1327,6 +1327,19 @@ func (t *Tree) back() {
 		return
 	}
 	if host.kind == driver.KindModal {
+		if len(t.backs) > 0 {
+			places := t.keyPlaces()
+			for _, b := range slices.Backward(t.backs) {
+				if b.owner.Disposed() || !places.shows(b.owner, false) || !t.focusWithin(b.within) || !t.backTakes(b) {
+					continue
+				}
+				taken := false
+				t.within(b.owner, func() { taken = b.fn() })
+				if taken {
+					return
+				}
+			}
+		}
 		if t.nav != nil {
 			if stack := t.nav.innerStack(t, host); stack != nil && t.pop(stack) {
 				return
@@ -1382,18 +1395,21 @@ func (t *Tree) backHost() (host *node, blocked bool) {
 }
 
 // activeBackHandler returns the single Scope.OnBackPress handler that currently
-// owns back, or nil when an overlay, modal or nothing in t.backs takes back.
+// owns back, or nil when an overlay or nothing in t.backs takes back. When a
+// modal is open, only handlers inside the topmost modal (not covered by it)
+// are eligible.
 func (t *Tree) activeBackHandler() *backHandler {
 	host, blocked := t.backHost()
-	if blocked || host.kind == driver.KindModal {
+	if blocked {
 		return nil
 	}
 	if len(t.backs) == 0 {
 		return nil
 	}
+	overModals := host.kind != driver.KindModal
 	places := t.keyPlaces()
 	for _, b := range slices.Backward(t.backs) {
-		if !b.owner.Disposed() && places.shows(b.owner, true) && t.focusWithin(b.within) && t.backTakes(b) {
+		if !b.owner.Disposed() && places.shows(b.owner, overModals) && t.focusWithin(b.within) && t.backTakes(b) {
 			return b
 		}
 	}
@@ -1434,20 +1450,18 @@ func (t *Tree) backPreview(ev driver.Event) (moving, uncovered, scrim driver.Nod
 	if blocked {
 		return 0, 0, 0
 	}
-	if host.kind != driver.KindModal {
-		if b := t.activeBackHandler(); b != nil {
-			if b.onProgress != nil && ev.Phase == driver.GestureBegan {
-				edge := backEdgeFromIndex(ev.Index)
-				progress := clampBackProgress(ev.Value)
-				t.backProgress = b
-				t.backEdge = edge
-				t.within(b.owner, func() {
-					b.onProgress(BackProgress{Edge: edge, Progress: progress, Phase: BackGestureStart})
-				})
-				return 0, 0, 0
-			}
-			return t.handlerPreview(b)
+	if b := t.activeBackHandler(); b != nil {
+		if b.onProgress != nil && ev.Phase == driver.GestureBegan {
+			edge := backEdgeFromIndex(ev.Index)
+			progress := clampBackProgress(ev.Value)
+			t.backProgress = b
+			t.backEdge = edge
+			t.within(b.owner, func() {
+				b.onProgress(BackProgress{Edge: edge, Progress: progress, Phase: BackGestureStart})
+			})
+			return 0, 0, 0
 		}
+		return t.handlerPreview(b)
 	}
 	var stack *node
 	if t.nav != nil {
