@@ -122,7 +122,7 @@ var itemNames = map[ItemKind]string{
 	ItemSetClipboard: "set-clipboard", ItemReadClipboard: "read-clipboard", ItemClearClipboard: "clear-clipboard", ItemAnnounce: "announce", ItemInputSource: "input-source",
 	ItemKeymap: "keymap", ItemStatusBar: "status-bar", ItemTitle: "title",
 	ItemBackUnhandled: "back-unhandled", ItemWindow: "window", ItemMenu: "menu", ItemDockMenu: "dock-menu", ItemRecentFile: "recent-file", ItemWeb: "web",
-	ItemWebCommand: "web-command", ItemVideo: "video", ItemVideoSeek: "video-seek", ItemPictureInPicture: "picture-in-picture", ItemPictureInPictureCommand: "picture-in-picture-command",
+	ItemWebCommand: "web-command", ItemVideo: "video", ItemVideoSeek: "video-seek", ItemVideoStream: "video-stream", ItemPictureInPicture: "picture-in-picture", ItemPictureInPictureCommand: "picture-in-picture-command",
 	ItemNative: "native", ItemNativeCommand: "native-command", ItemAnimation: "animation",
 	ItemZoomTo: "zoom-to", ItemImageInfo: "image-info", ItemSelection: "selection", ItemInsertText: "insert-text",
 	ItemScrollBy: "scroll-by", ItemStickyCells: "sticky-cells", ItemAccessibilityLabel: "label",
@@ -255,6 +255,8 @@ func (k ViewKind) String() string {
 		return "shader"
 	case KindGPU:
 		return "gpu"
+	case KindVideoStream:
+		return "video-stream"
 	}
 	return "?"
 }

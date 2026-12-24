@@ -666,6 +666,66 @@ domains:
         notes: Supports ArkUI Video playback; audio engine, PiP, Now Playing, speech recognition, and speech synthesis are not yet wired.
         fallback: Env.CanPlayAudio, Env.CanSpeak, and Env.CanRecognizeSpeech are false; unsupported items are ignored cleanly or rejected by core.
 
+  video_stream:
+    summary: Compressed hardware video stream decode directly into a native surface (KindVideoStream, ItemVideoStream).
+    contract: >
+      Env.SupportsVideoStream and core.SupportsVideoStream advertise whether
+      the current platform and runtime support compressed hardware video
+      streaming. Unsupported targets render KindVideoStream as an empty styled
+      box and return ErrVideoStreamUnsupported from Configure.
+    view_kinds:
+      - KindVideoStream
+    items:
+      - ItemVideoStream
+    targets:
+      macos:
+        status: unsupported
+        notes: Desktop Apple targets decode video in Go and import native GPU handles through gpu.Device.ImportTexture rather than streaming compressed packets over a view pipe.
+        fallback: Env.SupportsVideoStream is false; KindVideoStream renders as an empty view and Configure returns ErrVideoStreamUnsupported.
+      ios:
+        status: unsupported
+        notes: Apple mobile targets decode video in Go and import native GPU handles through gpu.Device.ImportTexture rather than streaming compressed packets over a view pipe.
+        fallback: Env.SupportsVideoStream is false; KindVideoStream renders as an empty view and Configure returns ErrVideoStreamUnsupported.
+      tvos:
+        status: unsupported
+        notes: tvOS shares the Apple backend without a compressed video stream view sink.
+        fallback: Env.SupportsVideoStream is false; KindVideoStream renders as an empty view and Configure returns ErrVideoStreamUnsupported.
+      watchos:
+        status: unsupported
+        notes: watchOS has no compressed video stream surface.
+        fallback: Env.SupportsVideoStream is false; KindVideoStream renders as an empty view and Configure returns ErrVideoStreamUnsupported.
+      android:
+        status: supported
+        notes: Decodes H.264, HEVC, VP8, VP9, and AV1 packets via android.media.MediaCodec directly into a TextureView SurfaceTexture when the runtime negotiates FEAT_VIDEO_STREAM.
+      windows:
+        status: unsupported
+        notes: Windows decodes video in Go and imports native GPU handles through gpu.Device.ImportTexture.
+        fallback: Env.SupportsVideoStream is false; KindVideoStream renders as an empty view and Configure returns ErrVideoStreamUnsupported.
+      linux:
+        status: unsupported
+        notes: Linux decodes video in Go and imports native GPU handles through gpu.Device.ImportTexture.
+        fallback: Env.SupportsVideoStream is false; KindVideoStream renders as an empty view and Configure returns ErrVideoStreamUnsupported.
+      web:
+        status: unsupported
+        notes: Browser targets do not expose a compressed video stream view sink.
+        fallback: Env.SupportsVideoStream is false; KindVideoStream renders as an empty view and Configure returns ErrVideoStreamUnsupported.
+      tui:
+        status: unsupported
+        notes: Terminal consoles have no hardware video surface.
+        fallback: Env.SupportsVideoStream is false; KindVideoStream renders as an empty box and Configure returns ErrVideoStreamUnsupported.
+      miniprogram:
+        status: unsupported
+        notes: Mini-program hosts do not expose a compressed video decoder surface.
+        fallback: Env.SupportsVideoStream is false; KindVideoStream renders as an empty view and Configure returns ErrVideoStreamUnsupported.
+      minigame:
+        status: unsupported
+        notes: Mini-game hosts do not expose a compressed video decoder surface.
+        fallback: Env.SupportsVideoStream is false; KindVideoStream renders as an empty view and Configure returns ErrVideoStreamUnsupported.
+      harmonyos:
+        status: unsupported
+        notes: HarmonyOS ArkUI host does not yet expose a compressed video stream view sink.
+        fallback: Env.SupportsVideoStream is false; KindVideoStream renders as an empty view and Configure returns ErrVideoStreamUnsupported.
+
   files_clipboard_and_drag:
     summary: Clipboard text/image/item/file transfer and Linux primary selection, file/directory/photo pickers, save dialogs with preflight, persisted directory grants, file manager actions, Quick Look, camera/code scan, screen color picker, and share sheets.
     contract: >
