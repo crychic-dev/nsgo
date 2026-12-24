@@ -1594,7 +1594,7 @@ func (t *Tree) SetEnvironment(env Environment) {
 			}
 		}
 	}
-	safe, headers := e.safe.GetUntracked(), e.headers
+	safe, kb, headers := e.safe.GetUntracked(), e.keyboard.GetUntracked(), e.headers
 	// In one batch, so what reads the environment sees all of it new.
 	rt := t.rt
 	rt.check()
@@ -1633,8 +1633,8 @@ func (t *Tree) SetEnvironment(env Environment) {
 			st.notifyOtherAudio(otherAudioVal)
 		}
 	}
-	// Modals and system headers are placed by the safe area.
-	if e.safe.GetUntracked() != safe || e.headers != headers {
+	// Modals, anchored overlays and system headers are placed by the safe area and keyboard inset.
+	if e.safe.GetUntracked() != safe || e.keyboard.GetUntracked() != kb || e.headers != headers {
 		t.markLayout(t.view)
 	}
 	// Resolving and emitting read parts of the environment directly, such as an image's scale; views that held back pixels send their latest version once the surface shows.

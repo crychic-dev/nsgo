@@ -777,9 +777,20 @@ func (t *Tree) placeOverlay(n *node, host *node, hostSize Size) {
 		origin = t.onPixel(origin)
 	} else {
 		safe := t.root.Env().safe.GetUntracked()
+		kb := max(t.root.Env().keyboard.GetUntracked(), 0)
+		safe.Bottom = max(safe.Bottom, kb)
 		switch {
 		case host.kind == driver.KindModal || host != t.view && t.modalHost(host).kind == driver.KindModal:
 			safe = Edges{}
+			if kb > 0 {
+				m := host
+				if m.kind != driver.KindModal {
+					m = t.modalHost(host)
+				}
+				if m.hoist == nil || m.hoist.reported == nil {
+					safe.Bottom = kb
+				}
+			}
 		case host != t.view:
 			// A frame keeps clear of the part of the safe area it covers.
 			hb := t.surfaceBounds(host)

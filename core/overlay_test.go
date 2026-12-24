@@ -869,3 +869,41 @@ func TestOverlayClosingPassesPressOutsideAndCancelThrough(t *testing.T) {
 		t.Fatalf("after clearing closing: upperCancel=%d upperOutside=%d", upperCancel, upperOutside)
 	}
 }
+
+// An anchored overlay counts the software keyboard height at the bottom of the
+// window, flipping to PlaceTop instead of opening downward under the keyboard.
+func TestOverlayFlipsAboveSoftwareKeyboard(t *testing.T) {
+	var anchor Ref
+	var placed Placement
+	h := newHost(t, Size{Width: 390, Height: 800}, func(cx *Scope) Node {
+		return View{Style: Style{Width: Pt(390), Height: Pt(800)}, Children: []Node{
+			// Anchor sits just above a 300pt keyboard (y = 460..492).
+			View{Ref: &anchor, Style: Style{Position: Absolute, Left: Pt(12), Top: Pt(460), Width: Pt(32), Height: Pt(32)}},
+			Overlay{
+				TestID:     "menu",
+				Anchor:     &anchor,
+				Placement:  PlaceBottom,
+				Align:      AlignStart,
+				Offset:     4,
+				Margin:     8,
+				OnPosition: func(p OverlayPosition) { placed = p.Placement },
+				Style:      Style{Width: Pt(160), Height: Pt(100)},
+			},
+		}}
+	})
+	h.commit()
+	h.drain()
+	if placed != PlaceBottom {
+		t.Fatalf("without keyboard: placement = %v, want PlaceBottom", placed)
+	}
+
+	h.tree.SetEnvironment(Environment{KeyboardHeight: 300})
+	h.commit()
+	h.drain()
+	if placed != PlaceTop {
+		t.Fatalf("with 300pt keyboard: placement = %v, want PlaceTop", placed)
+	}
+	if got := h.find("menu").frame; got.Origin.Y+got.Size.Height > 460 {
+		t.Fatalf("menu frame %v overlaps anchor/keyboard, want above y=460", got)
+	}
+}
