@@ -107,6 +107,17 @@ func notifyCapabilities() map[string]bool {
 	return notifyCapabilitiesVal
 }
 
+// markupText escapes what a notification's markup reads, in the entities GNOME Shell takes, which are fewer than HTML's.
+var markupText = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
+
+// noticeBody returns the body to send a server of these capabilities. An app's body is plain text, but a server listing "body-markup" reads tags and entities in it; a summary is always text.
+func noticeBody(body string, caps map[string]bool) string {
+	if caps["body-markup"] {
+		return markupText.Replace(body)
+	}
+	return body
+}
+
 func noticeScheduler() *linuxNotificationScheduler {
 	notices.mu.Lock()
 	defer notices.mu.Unlock()
@@ -383,7 +394,7 @@ func showNotice(bus uintptr, appID string, n driver.Notification) bool {
 		actions = append(actions, str(notifyActionKey+a.ID), str(a.Title))
 	}
 	reply := dbusCall(bus, notifyName, notifyPath, notifyIface, "Notify",
-		str(appID), gVariantNewUint32(replaces), str(appID), str(n.Title), str(n.Body),
+		str(appID), gVariantNewUint32(replaces), str(appID), str(n.Title), str(noticeBody(n.Body, caps)),
 		gVariantNewArray(0, &actions[0], uintptr(len(actions))),
 		gVariantNewArray(0, &hints[0], uintptr(len(hints))),
 		gVariantNewInt32(-1))
