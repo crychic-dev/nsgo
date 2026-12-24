@@ -66,6 +66,9 @@ func (t *Tree) forgetNativeParts(n *node) {
 	if n.gpu != nil {
 		n.gpu.fresh = true
 	}
+	if n.videoStream != nil {
+		n.videoStream.fresh = true
+	}
 	if n.fx != nil {
 		n.fx.fresh = true
 	}

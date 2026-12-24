@@ -344,6 +344,7 @@ var coreFileSubsystem = map[string]coreSubsystem{
 	"updates.go":            subServices,
 	"userdirs.go":           subServices,
 	"video.go":              subServices,
+	"videostream.go":        subServices,
 	"videoframe.go":         subServices,
 	"webcookie.go":          subServices,
 	"webinspect.go":         subServices,

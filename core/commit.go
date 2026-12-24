@@ -1812,6 +1812,13 @@ func (t *Tree) emitParts(n *node) bool {
 			cfg := gn.cfg
 			add(driver.MountItem{Kind: driver.ItemGPU, ID: n.id, Payload: &cfg})
 		}
+	case n.videoStream != nil:
+		if vsn := n.videoStream; first || vsn.fresh || vsn.config != vsn.sent {
+			vsn.fresh = false
+			vsn.sent = vsn.config
+			cfg := vsn.config
+			add(driver.MountItem{Kind: driver.ItemVideoStream, ID: n.id, Payload: &cfg})
+		}
 	case n.web != nil:
 		wn := n.web
 		c := wn.config
