@@ -791,6 +791,17 @@ final class InputField extends EditText {
     }
 
     /**
+     * How many lines of a multiline field's placeholder fit in its content box
+     * height, each lineHeight tall (in points): at least one, so a box shorter
+     * than a line still shows the first, ellipsized.
+     */
+    static int hintLines(float height, float lineHeight) {
+        if (lineHeight <= 0) return 1;
+        // A box sized to whole lines in fractional points still holds them all.
+        return Math.max(1, (int) ((height + 0.5f) / lineHeight));
+    }
+
+    /**
      * Gives the lines, and the hint's, the height px, 0 for the font's own,
      * centering the glyphs in each as Text lays out a text's lines.
      */

@@ -683,5 +683,24 @@ public final class InputFieldCheck {
                 throw new AssertionError("a transparent color's handles = " + Integer.toHexString(f.field.getTextSelectHandleLeft().tint));
             }
         }
+
+        // Multiline placeholder line budget matches the box's lines, at least one.
+        {
+            float[][] cases = {
+                {20f, 20f, 1},   // one-line composer: second line ellipsizes, not peeks
+                {39.6f, 20f, 2}, // whole lines in fractional points
+                {30f, 20f, 1},   // half a line more is no line
+                {10f, 20f, 1},   // shorter than a line still shows one
+                {100f, 0f, 1},   // unknown line height
+                {100.2f, 20f, 5},
+            };
+            for (float[] c : cases) {
+                int got = InputField.hintLines(c[0], c[1]);
+                int want = (int) c[2];
+                if (got != want) {
+                    throw new AssertionError("hintLines(" + c[0] + ", " + c[1] + ") = " + got + ", want " + want);
+                }
+            }
+        }
     }
 }

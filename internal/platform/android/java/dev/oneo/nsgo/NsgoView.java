@@ -55,6 +55,8 @@ import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.Editable;
 import android.text.InputType;
+import android.text.StaticLayout;
+import android.text.TextDirectionHeuristics;
 import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.util.DisplayMetrics;
@@ -8818,8 +8820,16 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     ? LineBreakConfig.LINE_BREAK_WORD_STYLE_PHRASE
                     : LineBreakConfig.LINE_BREAK_WORD_STYLE_NONE);
         }
-        // A field's one line stays centered in its box.
-        field.setLineHeights(field.multiline() ? Math.round(style.lineHeight) : 0, placeholder);
+        // A field's one line stays centered in its box. TextView never
+        // ellipsizes an editable field's hint, so cut a multiline placeholder
+        // to the lines that fit in the content box instead of letting a second
+        // line spill and get clipped.
+        int contentW = Math.max(px(cx + cw) - px(cx), 0);
+        int contentH = Math.max(px(cy + ch) - px(cy), 0);
+        String shownHint = field.multiline()
+                ? ellipsizeMultilineHint(placeholder, field, style, contentW, contentH)
+                : placeholder;
+        field.setLineHeights(field.multiline() ? Math.round(style.lineHeight) : 0, shownHint);
         field.setTextDirection(style.rtl ? View.TEXT_DIRECTION_RTL : View.TEXT_DIRECTION_LTR);
         field.setGravity(style.gravity() | (field.multiline() ? Gravity.TOP : Gravity.CENTER_VERTICAL));
         ViewGroup parent = (ViewGroup) n.view;
@@ -8865,6 +8875,47 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             content.topMargin = top;
             field.setLayoutParams(content);
         }
+    }
+
+    private String ellipsizeMultilineHint(String hint, InputField field, Text.Style style, int contentW, int contentH) {
+        if (hint.isEmpty() || contentW <= 0) return hint;
+        Paint.FontMetrics fm = field.getPaint().getFontMetrics();
+        float lineH = style.lineHeight > 0 ? style.lineHeight : (fm.descent - fm.ascent);
+        int maxLines = InputField.hintLines(contentH / density, lineH / density);
+        StaticLayout.Builder b = StaticLayout.Builder.obtain(hint, 0, hint.length(), field.getPaint(), contentW)
+                .setMaxLines(maxLines)
+                .setEllipsize(TextUtils.TruncateAt.END)
+                .setEllipsizedWidth(contentW)
+                .setTextDirection(style.rtl ? TextDirectionHeuristics.RTL : TextDirectionHeuristics.LTR)
+                .setBreakStrategy(field.getBreakStrategy())
+                .setHyphenationFrequency(field.getHyphenationFrequency())
+                .setIncludePad(false);
+        if (Build.VERSION.SDK_INT >= 28) {
+            b.setUseLineSpacingFromFallbacks(false);
+        }
+        if (Build.VERSION.SDK_INT >= 33 && style.keepAll) {
+            b.setLineBreakConfig(new LineBreakConfig.Builder()
+                    .setLineBreakWordStyle(LineBreakConfig.LINE_BREAK_WORD_STYLE_PHRASE)
+                    .build());
+        }
+        StaticLayout layout = b.build();
+        int lines = layout.getLineCount();
+        if (lines <= 0) return hint;
+        int last = lines - 1;
+        int lineStart = layout.getLineStart(last);
+        int ellipsisCount = layout.getEllipsisCount(last);
+        if (ellipsisCount > 0) {
+            int cut = Math.min(lineStart + layout.getEllipsisStart(last), hint.length());
+            return hint.substring(0, cut) + "\u2026";
+        }
+        int end = layout.getLineEnd(last);
+        if (end < hint.length()) {
+            while (end > lineStart && (hint.charAt(end - 1) == '\n' || hint.charAt(end - 1) == '\r')) end--;
+            String lastLine = hint.substring(lineStart, end) + "\u2026";
+            CharSequence fitted = TextUtils.ellipsize(lastLine, field.getPaint(), contentW, TextUtils.TruncateAt.END);
+            return hint.substring(0, lineStart) + fitted;
+        }
+        return hint;
     }
 
     static int inputType(int keyboard, boolean masked) {
