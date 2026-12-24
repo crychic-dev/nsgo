@@ -131,6 +131,32 @@ func TestAResponderThatKeepsTheTouchesRejectsAClaim(t *testing.T) {
 	}
 }
 
+// A platform may lose the end of a touch, such as a button let go outside the
+// window: the next press is a touch of its own and ends nothing.
+func TestAPressEndsAResponderWhoseReleaseWasLost(t *testing.T) {
+	var log []string
+	say := func(what string) func(ResponderEvent) {
+		return func(ResponderEvent) { log = append(log, what) }
+	}
+	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		return View{Children: []Node{
+			View{TestID: "handle", Style: Style{Height: Pt(50)}, Responder: &Responder{Claims: []TouchClaim{{OnMove: true}}, Keep: true,
+				OnGrant: say("grant"), OnStart: say("start"), OnMove: say("move"), OnRelease: say("release"), OnTerminate: say("terminate")}},
+			View{Style: Style{Height: Pt(50)}, OnTouch: func(e TouchEvent) { log = append(log, fmt.Sprintf("below %v", e.Phase)) }}}}
+	})
+	h.commit()
+	h.tree.Dispatch(finger(GestureBegan, Point{X: 20, Y: 20}, 0))
+	h.tree.Dispatch(finger(GestureChanged, Point{X: 20, Y: 60}, 16))
+	h.tree.Dispatch(finger(GestureBegan, Point{X: 20, Y: 70}, 900))
+	h.tree.Dispatch(finger(GestureEnded, Point{X: 20, Y: 70}, 950))
+	if want := []string{"grant", "move", "terminate", "below 1", "below 3"}; !slices.Equal(log, want) {
+		t.Fatalf("log = %q, want %q", log, want)
+	}
+	if h.find("handle").states&statePressed != 0 {
+		t.Fatal("the handle is still held pressed")
+	}
+}
+
 func TestAViewWhosePanActivatesBecomesTheResponder(t *testing.T) {
 	var log []string
 	say := func(what string) func(ResponderEvent) { return func(ResponderEvent) { log = append(log, what) } }

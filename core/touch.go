@@ -252,6 +252,13 @@ func (t *Tree) touched(ev driver.Event) {
 	if down == 0 {
 		s.last, s.about = TouchEvent{}, Touch{}
 	}
+	if r := s.responder; r != nil && e.Phase == TouchStart && !slices.ContainsFunc(e.Touches, func(p Touch) bool { return !p.Changed }) {
+		// Every finger went down just now: the platform lost the end of the
+		// touches r holds, and what these do is not r's to finish.
+		if t.releaseResponder(); r.alive() && r.responder != nil {
+			t.respond(r, r.responder.OnTerminate, e.Touches[0], &e)
+		}
+	}
 	switch {
 	case e.Phase == TouchStart && down == 1:
 		s.gesture = beginGesture(&e)
