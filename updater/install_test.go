@@ -226,6 +226,42 @@ func TestFailedInstallsOfferThePage(t *testing.T) {
 	}
 }
 
+// newest is the release that replaced signedNewer's.
+var newest = core.UpdateCheck{App: "Hello", Current: "1.0", Version: "1.2", URL: "https://example.com/hello/1.2",
+	Download: "https://example.com/hello-1.2-linux-x64.deb", SHA256: strings.Repeat("cd", 32), Size: 3}
+
+// A package gone from every source checks again and offers the release that replaced it, or says it failed where the feed still lists it.
+func TestUpdateGoneChecksAgain(t *testing.T) {
+	in := fakeDownload(t)
+	in.err = updater.ErrGone
+	app := startOn(t, driver.OSLinux, signedNewer)
+	app.Press("text:Check")
+	app.Update = func(bool) core.UpdateCheck {
+		in.err = nil
+		return newest
+	}
+	app.Answer(0)
+	app.WaitUntil(5*time.Second, func() bool { return len(app.Alerts()) == 1 })
+	if a := app.Alerts()[0]; a.Title != "A new version of Hello is available" || !strings.Contains(a.Message, "1.2") {
+		t.Fatalf("alert %+v", a)
+	}
+	app.Answer(0)
+	app.WaitUntil(5*time.Second, func() bool { return len(app.Installs) == 1 })
+	if len(in.downloaded) != 1 || filepath.Base(in.downloaded[0]) != "hello-1.2-linux-x64.deb" {
+		t.Errorf("downloaded %v", in.downloaded)
+	}
+
+	in = fakeDownload(t)
+	in.err = updater.ErrGone
+	app = startOn(t, driver.OSLinux, signedNewer)
+	app.Press("text:Check")
+	app.Answer(0)
+	app.WaitUntil(5*time.Second, func() bool { return len(app.Alerts()) == 1 })
+	if a := app.Alerts()[0]; a.Title != "Can’t install the update" {
+		t.Errorf("finding the gone release again showed %+v", a)
+	}
+}
+
 // A package the platform cannot install itself, as an unsigned appcast's or an unmanaged binary's, opens the page.
 func TestUpdateWithoutAPackageOpensThePage(t *testing.T) {
 	in := fakeDownload(t)

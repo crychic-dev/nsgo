@@ -241,7 +241,7 @@ updater.Find(cx, false, func(u updater.Update) {
 
 - `Find` 传 `true` 时像自动检查一样检查，包括分阶段推送。
 - 每个版本的 `Notes` 是 App 显示的语言的 Markdown，没有则是默认说明。放在清单旁文件里的说明，在 `updater.LoadNotes(cx, r.Notes, func(markdown string, err error) {…})` 读取前 `Markdown` 为空。可以用 `ui.TextView{Markdown: markdown}` 显示。
-- `updater.Status(cx)` 跟踪下载（`Phase`、`Loaded`、`Total`），直到更新就绪（`PhaseReady`）。
+- `updater.Status(cx)` 跟踪下载（`Phase`、`Loaded`、`Total`），直到更新就绪（`PhaseReady`）。所有源都返回 404 或 410 时（如新版本已替换该安装包），`Download` 以 `updater.ErrGone` 失败，此时重新调用 `Find`。
 - `Install` 立即安装并重启。`InstallOnQuit` 在 Linux、Windows 和 macOS 上于应用退出时安装；Android 的安装器会询问用户，所以在 Android 上用 `Install`。
 
 ### 运行时配置

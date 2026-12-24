@@ -293,7 +293,29 @@ func download(ctx context.Context, update driver.Update, dir string, progress fu
 	if createdTempDir || readPartSize(partName) == 0 {
 		removePart(partName, metaName)
 	}
+	if gone(errs, len(urls)) {
+		errs = append([]error{driver.ErrUpdateGone}, errs...)
+	}
 	return "", errors.Join(errs...)
+}
+
+type statusError int
+
+func (s statusError) Error() string {
+	return fmt.Sprintf("updater: download answered %d", int(s))
+}
+
+// gone reports whether errs are an answer of 404 or 410 from each of n sources.
+func gone(errs []error, n int) bool {
+	if len(errs) != n {
+		return false
+	}
+	for _, err := range errs {
+		if s, ok := errors.AsType[statusError](err); !ok || s != 404 && s != 410 {
+			return false
+		}
+	}
+	return true
 }
 
 // downloadFrom reads the rest of the package at partName from source, which last says is the last source to try, and verifies it. A source other than the last that sends less than StallBytes in a SourceStall is left, and one that sends more bytes than the package has is left at once, its bytes removed. Bytes that fail verification are removed; when they were resumed, source is asked once more for the whole package.
@@ -628,7 +650,7 @@ func fetchToFile(ctx context.Context, startURL *url.URL, dir, partName, metaName
 		if resp.Status == 404 || resp.Status == 410 {
 			removePart(partName, metaName)
 		}
-		return false, fmt.Errorf("updater: download answered %d", resp.Status)
+		return false, statusError(resp.Status)
 	}
 }
 
@@ -651,7 +673,7 @@ func fetchFullToFile(ctx context.Context, startURL *url.URL, partName, metaName 
 	}
 	if resp.Status != 200 {
 		removePart(partName, metaName)
-		return false, fmt.Errorf("updater: download answered %d", resp.Status)
+		return false, statusError(resp.Status)
 	}
 	if !wroteToFile {
 		if err := os.WriteFile(partName, resp.Body, 0o600); err != nil {

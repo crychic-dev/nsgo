@@ -93,6 +93,33 @@ const pkgURL = "https://example.com/releases/hello-2.0-linux-x64.deb"
 
 var sources = []string{"https://m1.example/" + pkgURL, "https://m2.example/" + pkgURL, pkgURL}
 
+func TestDownloadSaysAPackageGoneFromEverySourceIsGone(t *testing.T) {
+	saveHTTPGlobals(t)
+	u := updateFixture(t, pkgURL, bytes.Repeat([]byte("package"), 100))
+	u.Sources = sources
+	answer := func(status int) func(context.Context, imageload.Header, string, imageload.Progress) (*imageload.Response, error) {
+		return func(context.Context, imageload.Header, string, imageload.Progress) (*imageload.Response, error) {
+			return &imageload.Response{Status: status}, nil
+		}
+	}
+	// The other sources answer 404.
+	s := &sourceServer{serve: map[string]func(context.Context, imageload.Header, string, imageload.Progress) (*imageload.Response, error){
+		sources[1]: answer(410),
+	}}
+	s.install(t)
+	if _, err := Download(context.Background(), u, privateStagingDir(t), nil); !errors.Is(err, driver.ErrUpdateGone) {
+		t.Fatalf("every source gone: %v", err)
+	}
+	if !slices.Equal(s.urls(), sources) {
+		t.Errorf("asked %q, want %q", s.urls(), sources)
+	}
+	// An origin that answers otherwise may still have it.
+	s.serve[pkgURL] = answer(403)
+	if _, err := Download(context.Background(), u, privateStagingDir(t), nil); err == nil || errors.Is(err, driver.ErrUpdateGone) {
+		t.Errorf("an origin answering 403: %v", err)
+	}
+}
+
 func TestDownloadTriesSourcesInOrderBeforeTheOrigin(t *testing.T) {
 	saveHTTPGlobals(t)
 	body := bytes.Repeat([]byte("package"), 100)

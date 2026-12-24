@@ -319,6 +319,26 @@ func TestAutomaticDownloadsInstallOnQuitOnLinux(t *testing.T) {
 	}
 }
 
+func TestAutomaticDownloadsCheckAgainWhenThePackageIsGone(t *testing.T) {
+	in := fakeDownload(t)
+	in.err = updater.ErrGone
+	h := startHeadless(t, core.OSLinux, signedNewer)
+	checks := 0
+	h.Update = func(bool) core.UpdateCheck {
+		if checks++; checks == 1 {
+			return signedNewer
+		}
+		in.err = nil
+		return newest
+	}
+	h.Press("text:auto on")
+	h.Press("text:quietly")
+	h.WaitUntil(5*time.Second, func() bool { return h.status.Phase == updater.PhaseReady })
+	if len(h.Alerts()) != 0 || len(in.downloaded) != 1 || !strings.HasSuffix(in.downloaded[0], "hello-1.2-linux-x64.deb") || h.status.Available.Version != "1.2" {
+		t.Errorf("alerts %+v, downloaded %v, status %+v", h.Alerts(), in.downloaded, h.status)
+	}
+}
+
 func TestAutomaticDownloadsOfferTheReadyAPKOnAndroid(t *testing.T) {
 	in := fakeDownload(t)
 	apk := signedNewer

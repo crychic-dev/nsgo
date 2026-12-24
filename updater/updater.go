@@ -290,6 +290,8 @@ func present(cx *core.Scope, background bool, u Update) {
 		// Downloaded without asking: Linux, Windows and macOS install it as the app quits, and Android, whose installer the user confirms, offers it once it is here.
 		Download(cx, u, func(err error) {
 			switch {
+			case errors.Is(err, ErrGone):
+				findAgain(cx, true, u)
 			case err != nil:
 				offer(cx, u)
 			case cx.Env().OS() == core.OSLinux || cx.Env().OS() == core.OSWindows || cx.Env().OS() == core.OSMacOS:
@@ -367,6 +369,10 @@ func update(cx *core.Scope, u Update) {
 		return
 	}
 	download(cx, u, func(app *core.Scope, err error) {
+		if errors.Is(err, ErrGone) {
+			findAgain(app, false, u)
+			return
+		}
 		if err != nil {
 			showInstallError(app, u)
 			return
@@ -376,6 +382,19 @@ func update(cx *core.Scope, u Update) {
 				showInstallError(app, u)
 			}
 		})
+	})
+}
+
+// findAgain checks again once gone's package was gone from every source (ErrGone) and presents what it found, so the user approves a newer release before it installs. Finding gone again, as in a feed not yet updated, fails as the download did.
+func findAgain(cx *core.Scope, background bool, gone Update) {
+	Find(cx, background, func(u Update) {
+		if u.Found() && sameUpdate(u.check, gone.check) {
+			if !background {
+				showInstallError(cx, gone)
+			}
+			return
+		}
+		present(cx, background, u)
 	})
 }
 
