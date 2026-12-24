@@ -89,6 +89,8 @@ type Environment struct {
 	Audio    bool
 	Gamepads bool
 	GPU      bool
+	// VideoStream says KindVideoStream views can decode compressed video packets directly into a hardware surface.
+	VideoStream bool
 	// AudioSchedule says ItemAudio honors AudioPlay's StartAt.
 	AudioSchedule bool
 	// AudioPlaybackControls says sound playbacks can be addressed and report when they end.
@@ -560,6 +562,7 @@ func (e Environment) Equal(other Environment) bool {
 		e.Audio == other.Audio &&
 		e.Gamepads == other.Gamepads &&
 		e.GPU == other.GPU &&
+		e.VideoStream == other.VideoStream &&
 		e.AudioSchedule == other.AudioSchedule &&
 		e.AudioPlaybackControls == other.AudioPlaybackControls &&
 		e.AudioRequiresGesture == other.AudioRequiresGesture &&

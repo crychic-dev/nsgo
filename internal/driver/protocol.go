@@ -132,6 +132,7 @@ const (
 	payloadWebCommand
 	payloadPictureInPictureConfig
 	payloadVideoConfig
+	payloadVideoStreamConfig
 	payloadNativeConfig
 	payloadAnimationOps
 	payloadZoomRequest
@@ -218,6 +219,7 @@ var itemSpecs = [256]itemSpec{
 	ItemWebCommand:         {DomainRender, payloadWebCommand},
 	ItemVideo:              {DomainRender, payloadVideoConfig},
 	ItemVideoSeek:          {DomainRender, payloadNone},
+	ItemVideoStream:        {DomainRender, payloadVideoStreamConfig},
 	ItemNative:             {DomainRender, payloadNativeConfig},
 	ItemNativeCommand:      {DomainRender, payloadAny},
 	ItemAnimation:          {DomainRender, payloadAnimationOps},
@@ -348,7 +350,7 @@ var itemSpecs = [256]itemSpec{
 
 // validViewKind reports whether k is a known ViewKind.
 func validViewKind(k ViewKind) bool {
-	return k >= KindView && k <= KindGPU
+	return k >= KindView && k <= KindVideoStream
 }
 
 // ValidateBatch checks every item in b against its ItemKind protocol contract.
@@ -502,6 +504,10 @@ func validatePayload(m *MountItem, pk payloadKind) error {
 	case payloadGPUViewConfig:
 		if v, ok := p.(*GPUViewConfig); !ok || v == nil {
 			return payloadMismatch(m.Kind, "*driver.GPUViewConfig", p)
+		}
+	case payloadVideoStreamConfig:
+		if v, ok := p.(*VideoStreamConfig); !ok || v == nil {
+			return payloadMismatch(m.Kind, "*driver.VideoStreamConfig", p)
 		}
 	case payloadKeyBindingsOptional:
 		if p != nil {
@@ -976,6 +982,11 @@ func NewShaderItem(id NodeID, shader *Shader) MountItem {
 // NewGPUItem builds an ItemGPU mount item.
 func NewGPUItem(id NodeID, cfg *GPUViewConfig) MountItem {
 	return MountItem{Kind: ItemGPU, ID: id, Payload: cfg}
+}
+
+// NewVideoStreamItem builds an ItemVideoStream mount item.
+func NewVideoStreamItem(id NodeID, cfg *VideoStreamConfig) MountItem {
+	return MountItem{Kind: ItemVideoStream, ID: id, Payload: cfg}
 }
 
 // NewRenderDrawingItem builds an ItemRenderDrawing mount item.

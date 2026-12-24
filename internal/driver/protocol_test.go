@@ -131,15 +131,15 @@ func TestItemSpecsExhaustive(t *testing.T) {
 	}
 
 	// 3. Every ViewKind constant must satisfy validViewKind.
-	if len(astViewNames) != int(KindGPU-KindView+1) {
-		t.Errorf("mount.go declares %d ViewKinds, validViewKind range covers %d", len(astViewNames), int(KindGPU-KindView+1))
+	if len(astViewNames) != int(KindVideoStream-KindView+1) {
+		t.Errorf("mount.go declares %d ViewKinds, validViewKind range covers %d", len(astViewNames), int(KindVideoStream-KindView+1))
 	}
-	for vk := KindView; vk <= KindGPU; vk++ {
+	for vk := KindView; vk <= KindVideoStream; vk++ {
 		if !validViewKind(vk) {
 			t.Errorf("validViewKind(%d) = false, want true", vk)
 		}
 	}
-	if validViewKind(0) || validViewKind(KindGPU+1) {
+	if validViewKind(0) || validViewKind(KindVideoStream+1) {
 		t.Error("validViewKind accepted out-of-range ViewKind")
 	}
 
@@ -158,6 +158,7 @@ func TestItemSpecsExhaustive(t *testing.T) {
 		"Alert":            {NewAlertItem(&AlertConfig{Title: "a"}), func(m MountItem) bool { return m.Alert() != nil }},
 		"Shader":           {NewShaderItem(1, &Shader{}), func(m MountItem) bool { return m.Shader() != nil }},
 		"GPU":              {NewGPUItem(1, &GPUViewConfig{}), func(m MountItem) bool { return m.GPU() != nil }},
+		"VideoStream":      {NewVideoStreamItem(1, &VideoStreamConfig{}), func(m MountItem) bool { return m.VideoStream() != nil }},
 		"TreeOrder":        {MountItem{Kind: ItemTreeOrder, ID: 1, Payload: []NodeID{2, 1}}, func(m MountItem) bool { return len(m.TreeOrder()) == 2 }},
 		"Keys":             {NewKeymapItem([]KeyBinding{{ID: 1}}, false, false), func(m MountItem) bool { return len(m.Keys()) == 1 }},
 		"Window":           {NewWindowItem(&WindowCommand{Action: WindowDestroy}), func(m MountItem) bool { return m.Window() != nil }},
@@ -302,6 +303,8 @@ func validSampleFor(k ItemKind) MountItem {
 		return NewShaderItem(1, &Shader{})
 	case payloadGPUViewConfig:
 		return NewGPUItem(1, &GPUViewConfig{})
+	case payloadVideoStreamConfig:
+		return NewVideoStreamItem(1, &VideoStreamConfig{})
 	case payloadKeyBindingsOptional:
 		return MountItem{Kind: k, Payload: []KeyBinding{{ID: 1}}}
 	case payloadWindowCommand:
@@ -646,6 +649,7 @@ func TestTypedConstructors(t *testing.T) {
 		NewShaderItem(1, nil),
 		NewShaderItem(1, &Shader{}),
 		NewGPUItem(1, &GPUViewConfig{}),
+		NewVideoStreamItem(1, &VideoStreamConfig{}),
 		NewRenderDrawingItem(1, &RenderDrawingRequest{}),
 		NewKeymapItem(nil, false, false),
 		NewHotKeysItem(nil),

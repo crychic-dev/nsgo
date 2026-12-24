@@ -52,7 +52,7 @@ var unsupportedItems = map[string]string{
 		ItemSavePhoto ItemSavePreflightAnswer ItemScreen ItemSetLaunchAtLogin
 		ItemShader ItemShaderInput ItemShaderTransition ItemStatusBar
 		ItemSystemGestures ItemTaskProgress ItemTray ItemTrimMemory ItemVideo
-		ItemVideoSeek ItemWatchPointer ItemWeb ItemZoomTo`,
+		ItemVideoSeek ItemVideoStream ItemWatchPointer ItemWeb ItemZoomTo`,
 }
 
 func TestItemCoverage(t *testing.T) {

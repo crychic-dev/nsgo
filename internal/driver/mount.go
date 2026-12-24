@@ -76,6 +76,8 @@ const (
 	KindShader
 	// KindGPU hosts a native 3D GPU-backed surface (ItemGPU, docs/architecture/gpu.md).
 	KindGPU
+	// KindVideoStream hosts a compressed hardware video decode surface (ItemVideoStream).
+	KindVideoStream
 )
 
 // ItemKind is what a mount item does.
@@ -503,6 +505,8 @@ const (
 	ItemTreeOrder
 	// ItemMouseAsTouch makes the mouse's primary button a touchscreen's finger in every window while On, for debugging touch input on a desktop: its presses, drags and releases go where a touchscreen's would, so a drag scrolls the scroll views under it, and the mouse hovers nothing. The other buttons, the wheel and touchpads stay as they are. Sent only where Environment.CanUseMouseAsTouch is set.
 	ItemMouseAsTouch
+	// ItemVideoStream configures a KindVideoStream view's resize mode (VideoStream).
+	ItemVideoStream
 )
 
 // EditAction is an editing action of an input's edit menus (ItemEditMenu, EventEditAction, ItemEditCommand), and a bitmask of them, such as the actions an input's EventContextMenu reports it can take.
@@ -728,6 +732,7 @@ func (m MountItem) Modal() *ModalConfig           { v, _ := m.Payload.(*ModalCon
 func (m MountItem) Alert() *AlertConfig           { v, _ := m.Payload.(*AlertConfig); return v }
 func (m MountItem) Shader() *Shader               { v, _ := m.Payload.(*Shader); return v }
 func (m MountItem) GPU() *GPUViewConfig           { v, _ := m.Payload.(*GPUViewConfig); return v }
+func (m MountItem) VideoStream() *VideoStreamConfig { v, _ := m.Payload.(*VideoStreamConfig); return v }
 func (m MountItem) Keys() []KeyBinding            { v, _ := m.Payload.([]KeyBinding); return v }
 func (m MountItem) TreeOrder() []NodeID           { v, _ := m.Payload.([]NodeID); return v }
 func (m MountItem) Window() *WindowCommand        { v, _ := m.Payload.(*WindowCommand); return v }
