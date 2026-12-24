@@ -94,6 +94,9 @@ type linuxTray struct {
 	// asked are the hosts' AboutToShow calls for the menu, which wait for the app's menu (ItemTrayMenu) or until waitID's timeout.
 	asked  []uintptr
 	waitID uint32
+	// watches follow the names a StatusNotifierWatcher may own, and watcher is the one of them that took the item, "" for none.
+	watches []uint32
+	watcher string
 	// unseen is whether the app was told the icon cannot be seen, as no StatusNotifierWatcher took it.
 	unseen bool
 }
@@ -106,6 +109,7 @@ var (
 	gDBusConnectionCloseSync             func(conn, cancellable uintptr, err *uintptr) int32
 	gBusOwnNameOnConnection              func(conn uintptr, name *byte, flags uint32, acquired, lost, data, destroy uintptr) uint32
 	gBusUnownName                        func(owner uint32)
+	gBusWatchNameOnConnection            func(conn uintptr, name *byte, flags uint32, appeared, vanished, data, destroy uintptr) uint32
 	gDBusMethodInvocationReturnValue     func(invocation, value uintptr)
 	gDBusMethodInvocationReturnDBusError func(invocation uintptr, name, message *byte)
 	gVariantNewFixedArray                func(elementType uintptr, data unsafe.Pointer, n, elementSize uintptr) uintptr
@@ -122,6 +126,8 @@ var (
 		purego.RegisterLibFunc(&gDBusAddressGetForBusSync, gioLib, "g_dbus_address_get_for_bus_sync")
 		purego.RegisterLibFunc(&gBusOwnNameOnConnection, gioLib, "g_bus_own_name_on_connection")
 		purego.RegisterLibFunc(&gBusUnownName, gioLib, "g_bus_unown_name")
+		purego.RegisterLibFunc(&gBusWatchNameOnConnection, gioLib, "g_bus_watch_name_on_connection")
+		purego.RegisterLibFunc(&gBusUnwatchName, gioLib, "g_bus_unwatch_name")
 		purego.RegisterLibFunc(&gDBusMethodInvocationReturnValue, gioLib, "g_dbus_method_invocation_return_value")
 		purego.RegisterLibFunc(&gDBusMethodInvocationReturnDBusError, gioLib, "g_dbus_method_invocation_return_dbus_error")
 		purego.RegisterLibFunc(&gVariantNewFixedArray, glibLib, "g_variant_new_fixed_array")
@@ -133,6 +139,8 @@ var (
 	cbTrayGetProperty uintptr
 	cbTraySetProperty uintptr
 	cbTrayAcquired    uintptr
+	cbTrayWatcherUp   uintptr
+	cbTrayWatcherDown uintptr
 	cbTrayMenuWait    uintptr
 	trayCBOnce        sync.Once
 )
@@ -143,6 +151,8 @@ func ensureTrayCallbacks() {
 		cbTrayGetProperty = newCallback(trayGetProperty)
 		cbTraySetProperty = newCallback(traySetProperty)
 		cbTrayAcquired = newCallback(trayNameAcquired)
+		cbTrayWatcherUp = newCallback(trayWatcherAppeared)
+		cbTrayWatcherDown = newCallback(trayWatcherVanished)
 		cbTrayMenuWait = newCallback(trayMenuWaitCallback)
 		trayVTable = gDBusInterfaceVTable{MethodCall: cbTrayMethod, GetProperty: cbTrayGetProperty, SetProperty: cbTraySetProperty}
 	})
@@ -270,6 +280,9 @@ func (tr *linuxTray) emit(path, iface, signal string, params uintptr) {
 
 func (w *window) removeTray(tr *linuxTray) {
 	tr.answerAsked(false)
+	for _, id := range tr.watches {
+		gBusUnwatchName(id)
+	}
 	if tr.menuID != 0 {
 		gDBusConnectionUnregisterObject(tr.bus, tr.menuID)
 	}
@@ -333,13 +346,49 @@ func trayNameAcquired(bus, name, data uintptr) {
 	if tr == nil {
 		return
 	}
-	// The watcher finds the item at /StatusNotifierItem of the service it names. A missing watcher is normal on GNOME without its AppIndicator extension, where no host shows the item, so the app hears it cannot be seen.
-	service := goString(name)
-	reply := dbusCall(bus, trayWatcher, trayWatcherPath, trayWatcherIface, "RegisterStatusNotifierItem", gVariantNewString(cstr(service)))
-	if reply == 0 {
-		reply = dbusCall(bus, trayWatcherAlt, trayWatcherPath, trayWatcherAlt, "RegisterStatusNotifierItem", gVariantNewString(cstr(service)))
+	// The watcher comes and goes with the panel that runs it, such as Plasma's or Waybar restarting, and forgets its items.
+	if len(tr.watches) == 0 {
+		const autoStart = 1
+		for _, name := range []string{trayWatcher, trayWatcherAlt} {
+			tr.watches = append(tr.watches, gBusWatchNameOnConnection(bus, cstr(name), autoStart, cbTrayWatcherUp, cbTrayWatcherDown, data, 0))
+		}
 	}
+}
+
+// trayWatcherAppeared hears a StatusNotifierWatcher take its name, also as a tray starts with one running.
+func trayWatcherAppeared(bus, name, owner, data uintptr) {
+	if w := windowOf(data); w != nil && !w.closing.Load() {
+		if tr, watcher := w.trayOn(bus), goString(name); tr != nil && (tr.watcher == "" || tr.watcher == watcher) {
+			w.registerTray(tr, watcher)
+		}
+	}
+}
+
+// trayWatcherVanished hears a StatusNotifierWatcher go, or that none runs as a tray starts. A watcher may own both names, so the other is asked.
+func trayWatcherVanished(bus, name, data uintptr) {
+	if w := windowOf(data); w != nil && !w.closing.Load() {
+		if tr, watcher := w.trayOn(bus), goString(name); tr != nil && (tr.watcher == "" || tr.watcher == watcher) {
+			other := trayWatcher
+			if watcher == trayWatcher {
+				other = trayWatcherAlt
+			}
+			w.registerTray(tr, other)
+		}
+	}
+}
+
+// registerTray gives the item to the watcher of that name, which finds it at /StatusNotifierItem of the service it is told, and tells the app when that changes whether the icon can be seen. A missing watcher is normal on GNOME without its AppIndicator extension, where no host shows the item.
+func (w *window) registerTray(tr *linuxTray, watcher string) {
+	iface := trayWatcherIface
+	if watcher == trayWatcherAlt {
+		iface = trayWatcherAlt
+	}
+	reply := dbusCall(tr.bus, watcher, trayWatcherPath, iface, "RegisterStatusNotifierItem", gVariantNewString(cstr(tr.name)))
 	gVariantUnrefNonZero(reply)
+	tr.watcher = ""
+	if reply != 0 {
+		tr.watcher = watcher
+	}
 	if unseen := reply == 0; unseen != tr.unseen && w.engine != nil {
 		tr.unseen = unseen
 		w.engine.Dispatch(driver.Event{Kind: driver.EventTrayVisible, Count: tr.cfg.ID, Finished: !unseen})
