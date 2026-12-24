@@ -71,6 +71,24 @@ core.Video{Source: "https://video.example/clip.mp4", Controls: true}
 
 On Linux, video needs GStreamer's plug-ins, including `playbin3`, `scaletempo` for rate changes and `souphttpsrc` for HTTP. Without `playbin3`, `OnError` gets a `*core.MediaError` with `core.MediaErrorNoPlayer` rather than the app aborting. If a Linux video stalls before loading with no preroll progress for 30 seconds, `OnError` receives a `*core.MediaError` rather than waiting indefinitely.
 
+## Compressed video streaming
+
+`core.VideoStream` decodes demuxed compressed video packets directly into a hardware surface without pixel readback, driven by a Go player's master clock via `core.VideoStreamSink`.
+
+```go
+sink := core.NewVideoStreamSink()
+core.VideoStream{
+    Sink:       sink,
+    ResizeMode: core.Contain,
+    Style:      core.Style{Width: core.Pt(360), Height: core.Pt(202)},
+    OnError:    func(err error) { log.Print(err) },
+}
+```
+
+- `cx.Env().SupportsVideoStream()` and `core.SupportsVideoStream()` report whether the current target and runtime support hardware video streaming (true on Android when the runtime negotiates `FEAT_VIDEO_STREAM`, false elsewhere).
+- Call `sink.Configure(ctx, core.VideoStreamConfig{Codec, Width, Height, CSD})` for `VideoCodecH264`, `VideoCodecHEVC`, `VideoCodecVP8`, `VideoCodecVP9`, or `VideoCodecAV1`. H.264 and HEVC packets and CSD use Annex-B start codes; VP8, VP9, and AV1 use raw compressed frames. On unsupported targets or codecs, `Configure` returns `core.ErrVideoStreamUnsupported` or a decoder error so the player can fall back to software decoding.
+- Feed packets with `sink.SubmitPacket(ctx, data, pts, keyframe)` (credit-bounded backpressure), advance presentation with `sink.Present(mediaTime)`, call `sink.Flush()` on seeks to bump the stream epoch and drop stale buffers, and call `sink.Close()` or unmount the view to release the hardware codec promptly.
+
 ## Camera preview
 
 `core.CameraPreview` shows the live camera inside your layout, on macOS.
