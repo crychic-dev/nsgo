@@ -968,10 +968,11 @@ type Features struct {
 	StencilTest bool
 	// MipmapGeneration reports support for Device.GenerateMipmaps. Where it is false, build the chain on the CPU (GenerateMipChainRGBA) and upload each level with WriteTextureMip.
 	MipmapGeneration bool
-	// ImportD3D11Shared, ImportDMABuf and ImportIOSurface report support for Device.ImportTexture of ExternalD3D11Shared, ExternalDMABuf and ExternalIOSurface textures (Device.SupportsExternalTexture).
+	// ImportD3D11Shared, ImportDMABuf, ImportIOSurface and ImportCUDA report support for Device.ImportTexture of ExternalD3D11Shared, ExternalDMABuf, ExternalIOSurface and ExternalCUDA textures (Device.SupportsExternalTexture).
 	ImportD3D11Shared bool
 	ImportDMABuf      bool
 	ImportIOSurface   bool
+	ImportCUDA        bool
 	// Texture3D reports support for Dim3D (volume) textures up to Limits.MaxTextureDimension3D per axis (Device.SupportsTexture3D).
 	Texture3D bool
 	// RayQuery reports support for acceleration structures (BLAS/TLAS) and ray queries (Device.SupportsRayQuery).
@@ -1048,6 +1049,7 @@ func featuresFromDriver(f driver.GPUFeatures) Features {
 		ImportD3D11Shared:      f.ImportD3D11Shared,
 		ImportDMABuf:           f.ImportDMABuf,
 		ImportIOSurface:        f.ImportIOSurface,
+		ImportCUDA:             f.ImportCUDA,
 		Texture3D:              f.Texture3D,
 		RayQuery:               f.RayQuery,
 		RayQueryHardware:       f.RayQuery && f.RayQueryHardware,

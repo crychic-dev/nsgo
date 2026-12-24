@@ -1,11 +1,13 @@
 package glgpu
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/cuda"
 )
 
 type fakeEGLImporter struct {
@@ -109,5 +111,85 @@ func TestGLGPUImportTextureBindsAndReleasesEGLImage(t *testing.T) {
 	plain := newGLGPUContext(newMockGL(), false, 1, driver.DefaultGPULimits(), driver.GPUFeatures{})
 	if err := plain.importTexture(1, luma); err == nil || err.code != driver.GPUErrorUnsupported {
 		t.Fatalf("import without EGL = %+v", err)
+	}
+}
+
+type fakeCUDACopier struct {
+	fail   error
+	copies map[uint32]cuda.Plane
+}
+
+func (f *fakeCUDACopier) CopyToGLTexture(src cuda.Plane, texture uint32) error {
+	if f.fail != nil {
+		return f.fail
+	}
+	if f.copies == nil {
+		f.copies = map[uint32]cuda.Plane{}
+	}
+	f.copies[texture] = src
+	return nil
+}
+
+func TestGLGPUImportCUDACopiesIntoOwnTexture(t *testing.T) {
+	gl := newMockGL()
+	cp := &fakeCUDACopier{}
+	ctx := newGLGPUContext(gl, false, 1, driver.DefaultGPULimits(), driver.GPUFeatures{ImportCUDA: true})
+	ctx.cuda = cp
+	luma := &driver.GPUExternalTextureDesc{Kind: driver.GPUExternalCUDA, Width: 1920, Height: 1080, Format: driver.GPUFormatR16Unorm, CUDAContext: 0xc0, DevicePtr: 0x7000_0000, Pitch: 4096}
+	chroma := &driver.GPUExternalTextureDesc{Kind: driver.GPUExternalCUDA, Width: 960, Height: 540, Format: driver.GPUFormatRG16Unorm, CUDAContext: 0xc0, DevicePtr: 0x7000_0000 + 4096*1088, Pitch: 4096}
+	_, errs := ctx.executeFrame(driver.GPUFrame{Ops: []driver.GPUResourceOp{
+		{Kind: driver.GPUOpImportTexture, ID: 1, External: luma},
+		{Kind: driver.GPUOpImportTexture, ID: 2, External: chroma},
+		{Kind: driver.GPUOpWriteTexture, ID: 2, Data: []byte{1, 2, 3, 4}, DataLayout: driver.GPUDataLayout{BytesPerRow: 4}},
+	}}, 0, 8, 8)
+	if len(errs) != 1 || !strings.Contains(errs[0].message, "imported") {
+		t.Fatalf("errors = %+v, want only the write to the imported texture rejected", errs)
+	}
+	y, uv := ctx.textures[1], ctx.textures[2]
+	if y == nil || uv == nil || !y.imported || y.internalFmt != gpuGLR16 || uv.internalFmt != gpuGLRG16 || uv.width != 960 {
+		t.Fatalf("textures = %+v", ctx.textures)
+	}
+	if got := cp.copies[y.glID]; got != (cuda.Plane{Context: 0xc0, DevicePtr: 0x7000_0000, Pitch: 4096, WidthInBytes: 3840, Height: 1080}) {
+		t.Errorf("luma copy = %+v", got)
+	}
+	if got := cp.copies[uv.glID]; got.DevicePtr != chroma.DevicePtr || got.WidthInBytes != 3840 || got.Height != 540 {
+		t.Errorf("chroma copy = %+v", got)
+	}
+	if len(gl.texUploads) != 0 || len(gl.eglImageTargets) != 0 {
+		t.Fatalf("a CUDA import was uploaded from the CPU or bound to an EGLImage: %+v %+v", gl.texUploads, gl.eglImageTargets)
+	}
+	if ctx.ImportedTextureCount() != 2 {
+		t.Errorf("ImportedTextureCount = %d, want 2", ctx.ImportedTextureCount())
+	}
+	ctx.executeFrame(driver.GPUFrame{Ops: []driver.GPUResourceOp{{Kind: driver.GPUOpDestroyTexture, ID: 1}}}, 0, 8, 8)
+	if len(gl.liveTextures) != 1 {
+		t.Fatalf("after destroy: textures %v", gl.liveTextures)
+	}
+
+	cp.fail = errors.New("cuda: cuGraphicsGLRegisterImage failed: CUDA_ERROR_INVALID_GRAPHICS_CONTEXT (219)")
+	if err := ctx.importTexture(3, luma); err == nil || err.code != driver.GPUErrorFailed || !strings.Contains(err.message, "INVALID_GRAPHICS_CONTEXT") {
+		t.Fatalf("failed copy = %+v", err)
+	}
+	if _, ok := ctx.textures[3]; ok || len(gl.liveTextures) != 1 {
+		t.Fatalf("a failed copy left texture 3 or its GL texture: %v", gl.liveTextures)
+	}
+	cp.fail = nil
+	if err := ctx.importTexture(4, &driver.GPUExternalTextureDesc{Kind: driver.GPUExternalCUDA, Width: 4, Height: 4, Format: driver.GPUFormatRGBA16Float, CUDAContext: 1, DevicePtr: 1, Pitch: 32}); err == nil || err.code != driver.GPUErrorInvalidDescriptor {
+		t.Fatalf("RGBA16Float CUDA plane = %+v", err)
+	}
+
+	// Without a CUDA device driving the context, CUDA imports are unsupported.
+	plain := newGLGPUContext(newMockGL(), false, 1, driver.DefaultGPULimits(), driver.GPUFeatures{})
+	if err := plain.importTexture(1, luma); err == nil || err.code != driver.GPUErrorUnsupported {
+		t.Fatalf("import without CUDA = %+v", err)
+	}
+}
+
+func TestGLCUDATextureFormatSwizzlesBGRA(t *testing.T) {
+	if internal, pf, _, bgra, ok := glCUDATextureFormat(driver.GPUFormatBGRA8Unorm); !ok || !bgra || internal != gpuGLRGBA8 || pf != gpuGLRGBA {
+		t.Errorf("BGRA8 = %#x %#x %v %v", internal, pf, bgra, ok)
+	}
+	if _, _, _, bgra, ok := glCUDATextureFormat(driver.GPUFormatRGBA8Unorm); !ok || bgra {
+		t.Errorf("RGBA8 swizzles or is unsupported")
 	}
 }

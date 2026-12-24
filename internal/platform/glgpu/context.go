@@ -372,7 +372,8 @@ type glGPUTexture struct {
 	mipLevels   uint32
 	// rendered records whether the texture's current contents came from an FBO render pass (OpenGL Y-up) rather than a top-row-first WriteTexture upload.
 	rendered bool
-	// eglImage is the EGLImage an imported texture is bound to.
+	// imported marks a texture GPUOpImportTexture opened, which is only sampled; eglImage is the EGLImage an imported DMA-BUF is bound to.
+	imported bool
 	eglImage uintptr
 }
 
@@ -438,7 +439,9 @@ type glGPUContext struct {
 	limits          driver.GPULimits
 	features        driver.GPUFeatures
 	// importer makes EGLImages of DMA-BUFs; nil where GTK's context is not EGL.
-	importer         glExternalImporter
+	importer glExternalImporter
+	// cuda copies CUDA planes into textures; nil where no CUDA device drives the context.
+	cuda             glCUDACopier
 	defaultBlobCache driver.GPUPipelineBlobCache
 
 	buffers          map[driver.GPUID]*glGPUBuffer
@@ -1319,7 +1322,7 @@ func (c *glGPUContext) writeTexture(id driver.GPUID, dst driver.GPUTextureCopy, 
 	if t.isRB {
 		return &glGPUError{code: driver.GPUErrorInvalidDescriptor, message: fmt.Sprintf("texture %d is multisampled and cannot be written", id)}
 	}
-	if t.eglImage != 0 {
+	if t.imported {
 		return &glGPUError{code: driver.GPUErrorInvalidDescriptor, message: fmt.Sprintf("texture %d is imported and cannot be written", id)}
 	}
 	internalFmt, pixelFmt, pixelType, _, ok := glTextureFormatInfo(t.format)

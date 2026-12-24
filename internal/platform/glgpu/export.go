@@ -88,6 +88,9 @@ type ProgramBinaryAPI = glProgramBinaryAPI
 // ExternalImporter is optionally implemented by EGL hosts supporting DMA-BUF texture imports.
 type ExternalImporter = glExternalImporter
 
+// CUDACopier copies CUDA planes into textures for hosts whose context a CUDA device drives.
+type CUDACopier = glCUDACopier
+
 // Context owns retained OpenGL resources and executes driver.GPUFrame batches.
 type Context = glGPUContext
 
@@ -118,13 +121,14 @@ func (c *glGPUContext) Limits() driver.GPULimits                           { ret
 func (c *glGPUContext) Features() driver.GPUFeatures                       { return c.features }
 func (c *glGPUContext) SetHasDrawIndirect(v bool)                          { c.hasDrawIndirect = v }
 func (c *glGPUContext) SetImporter(imp ExternalImporter)                   { c.importer = imp }
+func (c *glGPUContext) SetCUDA(cp CUDACopier)                              { c.cuda = cp }
 func (c *glGPUContext) SetDefaultBlobCache(bc driver.GPUPipelineBlobCache) { c.defaultBlobCache = bc }
 
-// ImportedTextureCount reports how many currently live textures hold an imported EGLImage.
+// ImportedTextureCount reports how many currently live textures GPUOpImportTexture opened.
 func (c *glGPUContext) ImportedTextureCount() int {
 	n := 0
 	for _, t := range c.textures {
-		if t.eglImage != 0 {
+		if t.imported {
 			n++
 		}
 	}

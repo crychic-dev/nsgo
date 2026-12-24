@@ -12,6 +12,7 @@ import (
 	"github.com/ebitengine/purego"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/cuda"
 	"github.com/nsgo-dev/nsgo/internal/platform/glgpu"
 	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
@@ -276,6 +277,8 @@ func (h *headlessGPU) start(cfg driver.GPUViewConfig, opts headlessOptions) erro
 	}
 	importer := newEGLImporter()
 	feat.ImportDMABuf = importer != nil
+	cu := cuda.ForCurrentGL()
+	feat.ImportCUDA = cu != nil
 	h.gl = glgpu.NewContext(api, es, 1, lim, feat)
 	vendor := goString(glGetString(gpuGLVendor))
 	version := goString(glGetString(glgpu.GLVersion))
@@ -289,6 +292,9 @@ func (h *headlessGPU) start(cfg driver.GPUViewConfig, opts headlessOptions) erro
 	}
 	if importer != nil {
 		h.gl.SetImporter(importer)
+	}
+	if cu != nil {
+		h.gl.SetCUDA(cu)
 	}
 	if err := h.makeSurface(cfg); err != nil {
 		return err

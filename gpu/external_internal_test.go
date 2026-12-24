@@ -9,11 +9,11 @@ import (
 
 func TestImportTextureUnsupported(t *testing.T) {
 	dev := NewSoftwareRenderer(8, 8, FormatUndefined).Device()
-	for _, kind := range []ExternalTextureKind{ExternalD3D11Shared, ExternalDMABuf, ExternalIOSurface} {
+	for _, kind := range []ExternalTextureKind{ExternalD3D11Shared, ExternalDMABuf, ExternalIOSurface, ExternalCUDA} {
 		if dev.SupportsExternalTexture(kind) {
 			t.Errorf("software device supports importing kind %d", kind)
 		}
-		if _, err := dev.ImportTexture(nil, ExternalTextureDesc{Kind: kind, Width: 4, Height: 4, Format: FormatR8Unorm, Handle: 1, FourCC: 1, Planes: []DMABufPlane{{}}}); !errors.Is(err, ErrUnsupported) {
+		if _, err := dev.ImportTexture(nil, ExternalTextureDesc{Kind: kind, Width: 4, Height: 4, Format: FormatR8Unorm, Handle: 1, FourCC: 1, Planes: []DMABufPlane{{}}, CUDAContext: 1, DevicePtr: 1, Pitch: 4}); !errors.Is(err, ErrUnsupported) {
 			t.Errorf("ImportTexture of kind %d = %v, want ErrUnsupported", kind, err)
 		}
 	}
@@ -30,6 +30,7 @@ func TestImportTextureEnqueuesAndReleases(t *testing.T) {
 	dev.features.ImportD3D11Shared = true
 	dev.features.ImportDMABuf = true
 	dev.features.ImportIOSurface = true
+	dev.features.ImportCUDA = true
 	var frames []driver.GPUFrame
 	dev.submitFn = func(f driver.GPUFrame) {
 		frames = append(frames, f)
@@ -49,6 +50,9 @@ func TestImportTextureEnqueuesAndReleases(t *testing.T) {
 		"no planes":           {Kind: ExternalDMABuf, Width: 4, Height: 4, Format: FormatR8Unorm, FourCC: 1},
 		"negative fd":         {Kind: ExternalDMABuf, Width: 4, Height: 4, Format: FormatR8Unorm, FourCC: 1, Planes: []DMABufPlane{{FD: -1}}},
 		"over the limit":      {Kind: ExternalD3D11Shared, Width: 1 << 20, Height: 4, Format: FormatR8Unorm, Handle: 1},
+		"no CUDA context":     {Kind: ExternalCUDA, Width: 4, Height: 4, Format: FormatR8Unorm, DevicePtr: 1, Pitch: 4},
+		"no device pointer":   {Kind: ExternalCUDA, Width: 4, Height: 4, Format: FormatR8Unorm, CUDAContext: 1, Pitch: 4},
+		"short CUDA pitch":    {Kind: ExternalCUDA, Width: 4, Height: 4, Format: FormatRG16Unorm, CUDAContext: 1, DevicePtr: 1, Pitch: 15},
 	} {
 		if _, err := dev.ImportTexture(nil, bad); !errors.Is(err, ErrInvalidDescriptor) {
 			t.Errorf("%s: ImportTexture = %v, want ErrInvalidDescriptor", name, err)
@@ -68,6 +72,9 @@ func TestImportTextureEnqueuesAndReleases(t *testing.T) {
 	}
 
 	if _, err := dev.ImportTexture(nil, ExternalTextureDesc{Kind: ExternalIOSurface, Width: 8, Height: 4, Format: FormatRG8Unorm, Handle: 0x55, Plane: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dev.ImportTexture(nil, ExternalTextureDesc{Kind: ExternalCUDA, Width: 8, Height: 4, Format: FormatRG16Unorm, CUDAContext: 0xc0, DevicePtr: 0x7000_0000, Pitch: 32}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -98,8 +105,8 @@ func TestImportTextureEnqueuesAndReleases(t *testing.T) {
 			}
 		}
 	}
-	if len(imports) != 3 {
-		t.Fatalf("imports sent = %d, want 3", len(imports))
+	if len(imports) != 4 {
+		t.Fatalf("imports sent = %d, want 4", len(imports))
 	}
 	if d := imports[0]; d.Kind != driver.GPUExternalD3D11Shared || d.Handle != 0x44 || d.Plane != 1 || !d.KeyedMutex || d.AcquireKey != 1 || d.Format != driver.GPUFormatRG16Unorm {
 		t.Errorf("D3D11 import = %+v", d)
@@ -109,6 +116,9 @@ func TestImportTextureEnqueuesAndReleases(t *testing.T) {
 	}
 	if d := imports[2]; d.Kind != driver.GPUExternalIOSurface || d.Handle != 0x55 || d.Plane != 1 || d.Format != driver.GPUFormatRG8Unorm || d.Width != 8 {
 		t.Errorf("IOSurface import = %+v", d)
+	}
+	if d := imports[3]; d.Kind != driver.GPUExternalCUDA || d.CUDAContext != 0xc0 || d.DevicePtr != 0x7000_0000 || d.Pitch != 32 || d.Format != driver.GPUFormatRG16Unorm {
+		t.Errorf("CUDA import = %+v", d)
 	}
 
 	frames = nil

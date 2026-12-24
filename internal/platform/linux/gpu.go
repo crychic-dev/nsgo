@@ -15,6 +15,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/cuda"
 	"github.com/nsgo-dev/nsgo/internal/platform/glgpu"
 	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
@@ -1125,6 +1126,8 @@ func (w *window) initGPUContext(v *view, g *glGPUView, context uintptr) bool {
 	}
 	importer := newEGLImporter()
 	feat.ImportDMABuf = importer != nil
+	cu := cuda.ForCurrentGL()
+	feat.ImportCUDA = cu != nil
 	g.generation++
 	g.ctx = glgpu.NewContext(api, es, g.generation, lim, feat)
 	if glGetString != nil {
@@ -1139,6 +1142,9 @@ func (w *window) initGPUContext(v *view, g *glGPUView, context uintptr) bool {
 	}
 	if importer != nil {
 		g.ctx.SetImporter(importer)
+	}
+	if cu != nil {
+		g.ctx.SetCUDA(cu)
 	}
 	if g.colorCleanup != nil {
 		g.colorCleanup()

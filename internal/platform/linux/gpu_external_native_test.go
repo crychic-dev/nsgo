@@ -4,6 +4,7 @@ package linux
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"syscall"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/gpu"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/cuda"
 	"github.com/nsgo-dev/nsgo/internal/platform/glgpu"
 )
 
@@ -323,5 +325,24 @@ func TestLinuxGPUViewImportedDMABufMatchesUpload(t *testing.T) {
 	}
 	if n := countImages(); n != 0 {
 		t.Fatalf("%d EGLImages left after closing the imports", n)
+	}
+}
+
+// TestHardwareRendererCUDAImportWithoutLibcuda checks that an OpenGL device on a machine where libcuda does not load, such as one with no NVIDIA driver, reports no ExternalCUDA support and rejects the import.
+func TestHardwareRendererCUDAImportWithoutLibcuda(t *testing.T) {
+	if _, err := cuda.Load(); err == nil {
+		t.Skip("libcuda loads on this machine")
+	}
+	r, err := gpu.NewHardwareRenderer(8, 8, gpu.FormatDepth24Plus)
+	if err != nil {
+		t.Skipf("no hardware renderer: %v", err)
+	}
+	defer r.Close()
+	dev := r.Device()
+	if dev.SupportsExternalTexture(gpu.ExternalCUDA) {
+		t.Fatal("ExternalCUDA is supported without libcuda")
+	}
+	if _, err := dev.ImportTexture(nil, gpu.ExternalTextureDesc{Kind: gpu.ExternalCUDA, Width: 4, Height: 4, Format: gpu.FormatR8Unorm, CUDAContext: 1, DevicePtr: 1, Pitch: 4}); !errors.Is(err, gpu.ErrUnsupported) {
+		t.Fatalf("ImportTexture = %v, want ErrUnsupported", err)
 	}
 }

@@ -17,6 +17,8 @@ const (
 	ExternalDMABuf ExternalTextureKind = ExternalTextureKind(driver.GPUExternalDMABuf)
 	// ExternalIOSurface is an IOSurface, or a CVPixelBuffer backed by one, such as a VideoToolbox decoder's frame. macOS and iOS only, where Metal draws.
 	ExternalIOSurface ExternalTextureKind = ExternalTextureKind(driver.GPUExternalIOSurface)
+	// ExternalCUDA is a plane in CUDA device memory, such as an NVDEC frame cuvidMapVideoFrame maps. The backend copies it on the GPU, with cuMemcpy2D through CUDA's graphics interop, into a texture of its own, so nothing is read back to the CPU. Linux and Windows, where libcuda (libcuda.so.1 or nvcuda.dll) loads and a CUDA device drives the view's OpenGL or Direct3D 11 device.
+	ExternalCUDA ExternalTextureKind = ExternalTextureKind(driver.GPUExternalCUDA)
 )
 
 // DRMFormatModInvalid is DRM_FORMAT_MOD_INVALID, the ExternalTextureDesc.Modifier of a DMA-BUF whose layout its driver implies.
@@ -33,7 +35,7 @@ type DMABufPlane struct {
 //
 // An import is one plane sampled as a plain 2D texture: import a planar NV12 frame as two textures, its luma as FormatR8Unorm and its chroma as FormatRG8Unorm at half the size, and convert to RGB in the shader. A 10-bit P010 frame's planes are FormatR16Unorm and FormatRG16Unorm.
 //
-// The caller keeps ownership of Handle and the planes' FDs: keep them open, or an IOSurface or CVPixelBuffer retained, until the FrameFence of the first frame submitted after ImportTexture completes, after which the backend holds its own reference, and close or release them yourself.
+// The caller keeps ownership of Handle, the planes' FDs and the CUDA memory: keep them open, an IOSurface or CVPixelBuffer retained, or an NVDEC frame mapped, until the FrameFence of the first frame submitted after ImportTexture completes, after which the backend holds its own reference or copy, and close or release them yourself.
 type ExternalTextureDesc struct {
 	Label string
 	Kind  ExternalTextureKind
@@ -57,6 +59,12 @@ type ExternalTextureDesc struct {
 	Modifier uint64
 	// Planes holds the plane's DMA-BUF, one (ExternalDMABuf).
 	Planes []DMABufPlane
+
+	// CUDAContext is the CUcontext DevicePtr belongs to, on the CUDA device that drives the view's GPU (ExternalCUDA).
+	CUDAContext uintptr
+	// DevicePtr is the plane's CUdeviceptr, and Pitch its row pitch in bytes, at least Width times the format's bytes per texel (ExternalCUDA). An NV12 frame NVDEC maps at ptr with pitch has its luma at ptr and its chroma at ptr + pitch × the decoder's surface height. Whatever wrote the memory must have finished when the next frame is submitted, so synchronize its stream first.
+	DevicePtr uint64
+	Pitch     uint32
 }
 
 // SupportsExternalTexture reports whether d can import textures of kind. Where it is false, ImportTexture returns ErrUnsupported: copy the frame to memory and upload it with WriteTexture instead.
@@ -71,6 +79,8 @@ func (d *Device) SupportsExternalTexture(kind ExternalTextureKind) bool {
 		return d.features.ImportDMABuf
 	case ExternalIOSurface:
 		return d.features.ImportIOSurface
+	case ExternalCUDA:
+		return d.features.ImportCUDA
 	default:
 		return false
 	}
@@ -117,21 +127,31 @@ func (d *Device) ImportTexture(cx *core.Scope, desc ExternalTextureDesc) (*Textu
 				return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("DMA-BUF plane %d has no file descriptor", i)}
 			}
 		}
+	case ExternalCUDA:
+		if desc.CUDAContext == 0 || desc.DevicePtr == 0 {
+			return nil, Error{Code: ErrInvalidDescriptor, Message: "ExternalCUDA requires a CUDAContext and a DevicePtr"}
+		}
+		if row := uint64(desc.Width) * uint64(driver.GPUTextureFormat(desc.Format).BytesPerPixel()); uint64(desc.Pitch) < row {
+			return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("CUDA pitch %d is shorter than a %d-texel row of %s (%d bytes)", desc.Pitch, desc.Width, desc.Format, row)}
+		}
 	}
 	lbl := debugLabel(desc.Label)
 	dd := driver.GPUExternalTextureDesc{
-		Label:      lbl,
-		Kind:       driver.GPUExternalTextureKind(desc.Kind),
-		Width:      desc.Width,
-		Height:     desc.Height,
-		Format:     driver.GPUTextureFormat(desc.Format),
-		Handle:     desc.Handle,
-		Plane:      desc.Plane,
-		KeyedMutex: desc.KeyedMutex,
-		AcquireKey: desc.AcquireKey,
-		ReleaseKey: desc.ReleaseKey,
-		FourCC:     desc.FourCC,
-		Modifier:   desc.Modifier,
+		Label:       lbl,
+		Kind:        driver.GPUExternalTextureKind(desc.Kind),
+		Width:       desc.Width,
+		Height:      desc.Height,
+		Format:      driver.GPUTextureFormat(desc.Format),
+		Handle:      desc.Handle,
+		Plane:       desc.Plane,
+		KeyedMutex:  desc.KeyedMutex,
+		AcquireKey:  desc.AcquireKey,
+		ReleaseKey:  desc.ReleaseKey,
+		FourCC:      desc.FourCC,
+		Modifier:    desc.Modifier,
+		CUDAContext: desc.CUDAContext,
+		DevicePtr:   desc.DevicePtr,
+		Pitch:       desc.Pitch,
 	}
 	for _, p := range desc.Planes {
 		dd.Planes = append(dd.Planes, driver.GPUDMABufPlane{FD: p.FD, Offset: p.Offset, Pitch: p.Pitch})
