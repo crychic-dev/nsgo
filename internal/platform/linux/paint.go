@@ -561,6 +561,8 @@ func (w *window) snapshotContent(v *view, s *driver.ViewStyle, snap uintptr) {
 	width, height := float64(size.Width), float64(size.Height)
 	switch {
 	case width <= 0 || height <= 0:
+	case v.kind == driver.KindImage && v.frameTex != nil:
+		w.snapshotDMABufFrame(v, snap, width, height)
 	case v.kind == driver.KindImage && (v.source.pic != nil || v.placeholder.pic != nil):
 		if snapImg, ok := linuxImageSnapshot.Get(); ok {
 			snapImg(w, v, s.TintColor, snap, width, height)

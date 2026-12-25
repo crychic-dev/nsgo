@@ -2705,6 +2705,7 @@ func (w *window) delete(v *view) {
 	}
 	v.drawing.Release()
 	v.drawing = nil
+	w.dropDMABufFrame(v)
 	w.releaseEditor(v)
 	if wh := webViews.Load(); wh != nil {
 		wh.close(w, v)

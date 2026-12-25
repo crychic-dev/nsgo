@@ -110,6 +110,8 @@ type view struct {
 	// An image view's configuration, source and placeholder.
 	image               *driver.ImageConfig
 	source, placeholder imageSlot
+	// frameTex is the frame a FrameView shows (frameview.go).
+	frameTex *frameTexture
 
 	// A canvas's drawing, and what of it must be drawn again.
 	drawing *driver.Drawing
