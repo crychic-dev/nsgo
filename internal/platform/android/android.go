@@ -444,6 +444,7 @@ func Run(app engine.App, opts Options) {
 		}
 		defer lock.Close()
 	}
+	startBinderThreads()
 	updateConfig = opts.Updates
 	s := connect(opts)
 	setLiveSurface(s)
