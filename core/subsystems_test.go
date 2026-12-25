@@ -295,6 +295,7 @@ var coreFileSubsystem = map[string]coreSubsystem{
 	"nativeruntime.go":      subServices,
 	"features.go":           subServices,
 	"fileurl.go":            subServices,
+	"frameview.go":          subServices,
 	"gameservices.go":       subServices,
 	"gpu.go":                subServices,
 	"haptics.go":            subServices,
