@@ -222,6 +222,11 @@ func WindowNoShadow() Option {
 	return func(o *options) { o.platform.NoShadow = true }
 }
 
+// WindowMinimalControls has iPadOS 26 and later put a window's close, minimize and resize controls above the app instead of over its top leading corner (UISceneWindowingControlStyle's minimal style), for an app that keeps its own controls there. Every window of the app takes it. An embedded view leaves the choice to its host, and other targets ignore it.
+func WindowMinimalControls() Option {
+	return func(o *options) { o.platform.MinimalControls = true }
+}
+
 // SkipTaskbar keeps the main window off the Windows taskbar and Alt+Tab, off the task list on X11, and out of macOS's Window menu and Cmd+` (desktop.WindowOptions.SkipTaskbar); desktop.SetSkipTaskbar changes it later, and desktop.CanSkipTaskbar says whether it takes effect.
 func SkipTaskbar() Option {
 	return func(o *options) { o.platform.SkipTaskbar = true }
