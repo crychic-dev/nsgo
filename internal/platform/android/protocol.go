@@ -478,7 +478,7 @@ func writeViewPropsFull(w *writer, p *driver.ViewProps, sendScrollTarget, sendPa
 		w.u32(uint32(p.ScrollTarget))
 	}
 	if sendPanScrollHandoff {
-		w.flags(p.PanScrollHandoff)
+		w.flags(p.PanScrollHandoff, p.PanScrollHandoffUp)
 	}
 	if sendActiveDescendant {
 		w.u32(uint32(p.ActiveDescendant))
