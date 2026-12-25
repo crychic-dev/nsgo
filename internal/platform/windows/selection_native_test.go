@@ -186,7 +186,7 @@ func TestLinkTextSelects(t *testing.T) {
 		for _, v := range w.views {
 			if v != nil && v.kind == driver.KindText && v.plain == "link and more text" {
 				b, _ := w.surfaceBounds(v)
-				at = driver.Point{X: b.Origin.X + 2, Y: b.Origin.Y + b.Size.Height/2}
+				at = driver.Point{X: b.Origin.X + 1, Y: b.Origin.Y + b.Size.Height/2}
 				width = b.Size.Width
 			}
 		}
@@ -199,6 +199,14 @@ func TestLinkTextSelects(t *testing.T) {
 	})
 	waitForTitle(t, hwnd, title+"|1", 5*time.Second)
 	onMain(t, hwnd, func(w *window) {
+		w.clicks.count = 0
+		pointer(w, wmLButtonDown, mkLButton, at)
+		if capture, _, _ := getCapture.Call(); capture != hwnd {
+			t.Error("link press did not capture the mouse")
+		}
+		releaseCapture.Call()
+		pointer(w, wmLButtonUp, 0, at)
+
 		end := driver.Point{X: at.X + width, Y: at.Y}
 		w.clicks.count = 0
 		pointer(w, wmLButtonDown, mkLButton, at)
@@ -215,8 +223,7 @@ func TestLinkTextSelects(t *testing.T) {
 		pointer(w, wmLButtonDown, mkLButton, at)
 		pointer(w, wmLButtonUp, 0, at)
 	})
-	// The click after the drag presses the link once more: a press the
-	// drag made would show as 3.
+	// Neither losing capture before release nor dragging should click the link.
 	waitForTitle(t, hwnd, title+"|2", 5*time.Second)
 }
 

@@ -1088,6 +1088,7 @@ jobs:
           "$NSGO" test -run '^TestVideoControlsReportAndHoldPlayback$' ./internal/platform/windows
           "$NSGO" test -run '^(TestRefFocusUsesNativeKeyboardStops|TestNativeLabeledByProvider)$' ./internal/platform/windows
           "$NSGO" test -run '^TestRichEditResumesTypingAfterReadonly$' ./internal/platform/windows
+          "$NSGO" test -run '^TestLinkTextSelects$' ./internal/platform/windows
           "$NSGO" test -run '^(TestNativeClipboardItems|TestNativeClipboardFiles)$' ./internal/platform/windows
           "$NSGO" test -run '^TestOwnedWindowsFollowVisibility$' ./internal/platform/windows -- -count=1
           "$NSGO" test -run '^TestWindowsPublishesAndClearsNowPlaying$' ./internal/platform/windows

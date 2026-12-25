@@ -3988,6 +3988,11 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			w.panLost()
 			return 0
 		}
+		// Finish the press before selectUp releases capture: synchronous
+		// WM_CAPTURECHANGED would otherwise cancel a link click.
+		from := w.pressFrom
+		w.pressFrom = nil
+		consumed := w.pressUp()
 		if w.fieldUp(at) || w.selectUp() {
 			return 0
 		}
@@ -3998,9 +4003,6 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			w.redrawAll()
 			return 0
 		}
-		from := w.pressFrom
-		w.pressFrom = nil
-		consumed := w.pressUp()
 		// A release over another view than the press's, such as after dragging a scroll bar's thumb, clicks neither, as on the other desktops.
 		if !w.panUp(at) && !consumed {
 			if v := w.pressTarget(at); v != nil && v == from && w.canReleasePress(v) {
