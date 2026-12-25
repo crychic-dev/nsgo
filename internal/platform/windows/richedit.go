@@ -32,6 +32,7 @@ var (
 	iidTextServices2 = parseGUID(iidTextServices2Str)
 	iidTextHost      = parseGUID(iidTextHostStr)
 	iidTextHost2     = parseGUID(iidTextHost2Str)
+	iidTextDocument  = parseGUID(iidTextDocumentStr)
 )
 
 // richEditTimerBase is the first Win32 timer ID reserved on a window for RichEdit's TxSetTimer callbacks (window's own timers use 1..5).
@@ -800,6 +801,25 @@ func (h *richEditHost) drawD2D(p *painter, world matrix) bool {
 	p.setTransform(world)
 
 	return !failed(hr)
+}
+
+// frozen reports whether RichEdit's display is frozen, as it is in the middle of an input method's edit: TxDrawD2D draws none of the text then.
+func (h *richEditHost) frozen() bool {
+	if h == nil || h.ts2 == nil {
+		return false
+	}
+	doc := h.ts2.query(&iidTextDocument)
+	if doc == nil {
+		return false
+	}
+	defer doc.release()
+	// The count is told only by changing it.
+	var count int32
+	if failed(doc.call(tdFreeze, uintptr(unsafe.Pointer(&count)))) {
+		return false
+	}
+	doc.call(tdUnfreeze, uintptr(unsafe.Pointer(&count)))
+	return count > 0
 }
 
 // --- Window timer bridge for RichEdit ---------------------------------------
