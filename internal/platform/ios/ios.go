@@ -667,7 +667,8 @@ func loadUIKit() {
 			{Cmd: sel("scene:continueUserActivity:"), Fn: sceneContinueActivity},
 			{Cmd: sel("scene:openURLContexts:"), Fn: sceneOpenURLContexts},
 			{Cmd: sel("windowScene:performActionForShortcutItem:completionHandler:"), Fn: scenePerformShortcutAction},
-			{Cmd: sel("windowScene:didUpdateCoordinateSpace:interfaceOrientation:traitCollection:"), Fn: sceneDidUpdateGeometry}})
+			{Cmd: sel("windowScene:didUpdateCoordinateSpace:interfaceOrientation:traitCollection:"), Fn: sceneDidUpdateGeometry},
+			{Cmd: sel("preferredWindowingControlStyleForScene:"), Fn: sceneControlStyle}})
 }
 
 func register(name string, super objc.Class, protocols []*objc.Protocol, methods []objc.MethodDef) objc.Class {
@@ -689,6 +690,8 @@ type Options struct {
 	Perf bool
 	// Updates is how the app updates (updates.go).
 	Updates updates.Config
+	// MinimalControls puts an iPad window's controls above the app (nsgo.WindowMinimalControls).
+	MinimalControls bool
 }
 
 // Run shows app full screen and runs UIKit's event loop. Call it from
@@ -696,6 +699,7 @@ type Options struct {
 func Run(root engine.App, opts Options) {
 	useMainBundleResources()
 	updateConfig = opts.Updates
+	minimalControls = opts.MinimalControls
 	runner = newSurface(root, opts)
 	scenes = []*surface{runner}
 	runUIKit(opts)

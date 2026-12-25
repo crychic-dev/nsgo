@@ -139,6 +139,7 @@ A scene is a window of the app's one engine, as a desktop window is (decided for
 - The system discards a scene's session as the user closes that window (`application:didDiscardSceneSessions:`): a further scene's tree ends with it (`EventWindowEnded`), and the engine destroys it. The first tree is the app's own scope's and outlives its window: it waits windowless, and the next scene that connects shows it rather than a new tree.
 - An app that declares no multiple scenes has its first tree alone: a scene that connects while that tree shows in another takes it over.
 - The engine asks one surface for the display frames of all its trees; one whose scene is in the background, where its display link does not tick, hands the request to a scene in the foreground.
+- `nsgo.WindowMinimalControls` has the scene delegate answer `preferredWindowingControlStyleForScene:` (iPadOS 26) with `UISceneWindowingControlStyle`'s minimal style, which keeps a window's controls above the app's content. Without it the delegate answers the automatic style, which is what UIKit takes from a delegate that does not implement the method. One delegate class serves every scene, so the choice is the app's rather than a window's.
 
 ## Configuration
 
