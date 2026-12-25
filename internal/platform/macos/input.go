@@ -1667,11 +1667,6 @@ func (in *input) value(text string, count uint32) {
 	}
 }
 
-const textReplacement = "TextReplacement"
-
-// substitutions are what AppKit replaces in typed text besides spelling, as NSTextView's and NSSpellChecker's properties name them.
-var substitutions = [...]string{"QuoteSubstitution", "DashSubstitution", textReplacement}
-
 // styleEditor sets the caret and selection colors and corrections of the
 // view that edits now: the window's field editor is shared, so a field
 // sets them as it takes the focus.
@@ -1698,12 +1693,11 @@ func (in *input) styleEditor() {
 		e.Send(sel("setSelectedTextAttributes:"), attrs)
 	}
 	e.Send(sel("setContinuousSpellCheckingEnabled:"), continuousSpellCheckingEnabled(*c))
-	e.Send(sel("setAutomaticSpellingCorrectionEnabled:"), !c.NoAutoCorrect)
-	// Smart quotes, smart dashes and text replacement change what is typed as a correction does. Without NoAutoCorrect AppKit's own default returns, since single-line fields share one editor: the user's setting, but no smart quotes and dashes in a single line.
+	// Set each one either way, since single-line fields share one editor.
 	checker := objc.ID(apple.Class("NSSpellChecker"))
 	for _, s := range substitutions {
-		on := !c.NoAutoCorrect && (in.multiline || s == textReplacement) && objc.Send[bool](checker, sel("isAutomatic"+s+"Enabled"))
-		e.Send(sel("setAutomatic"+s+"Enabled:"), on)
+		user := objc.Send[bool](checker, sel("isAutomatic"+s+"Enabled"))
+		e.Send(sel("setAutomatic"+s+"Enabled:"), substitutionEnabled(*c, s, user))
 	}
 	if !in.multiline && !in.masked {
 		in.styleFieldEditor(e)
