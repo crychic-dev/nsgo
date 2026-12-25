@@ -221,14 +221,14 @@ func (m *popupMotion) follow(cx *core.Scope, open bool) {
 	if open {
 		// Opened again on its way out: back from where it is.
 		m.closing.Set(false)
-		if m.shown.GetUntracked() {
-			return
+		if !m.shown.GetUntracked() {
+			m.entered.Set(still || !m.starting.Set())
+			m.shown.Set(true)
 		}
-		m.entered.Set(still || !m.starting.Set())
-		m.shown.Set(true)
 		if !m.entered.GetUntracked() {
 			// Past its first frame: the next display frame, or a frame's
-			// time where none comes, whichever is first.
+			// time where none comes, whichever is first. The effect stops
+			// both as it runs again, so each run asks.
 			enter := func() { m.entered.Set(true) }
 			cx.RequestAnimationFrame(func(time.Time) { enter() })
 			cx.AfterFunc(parts.FirstFrame, enter)
