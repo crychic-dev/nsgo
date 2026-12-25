@@ -3878,7 +3878,8 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			if w.currentDisplayID() != w.env.DisplayID {
 				w.updateEnvironment()
 			} else if f := w.windowFrame(); f != w.env.WindowFrame {
-				w.env.WindowFrame = f
+				// Maximizing, full screen and minimizing move the window before they report anything else. The frame goes with the state it belongs to, or an app that saves the frame of a normal window saves the maximized one.
+				w.env.WindowFrame, w.env.Maximized, w.env.FullScreen, w.env.Minimized = f, w.maximized(), w.chrome.fullScreen, w.minimized()
 				w.engine.SetEnvironment(w.env)
 				w.devFrame.changed(w)
 			}

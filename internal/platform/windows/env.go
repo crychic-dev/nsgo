@@ -267,7 +267,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		Idiom:                 driver.IdiomDesktop,
 		TitleBar:              w.titleBarArea(),
 		WindowMaterial:        w.material,
-		Maximized:             w.zoomed() || w.maximizeFirst && !w.chrome.fullScreen,
+		Maximized:             w.maximized(),
 		FullScreen:            w.chrome.fullScreen,
 		CanFullScreen:         w.kind == driver.SurfaceWindow && !w.embedded && !(w.primary && w.opts.Hidden),
 		Minimized:             w.minimized(),
@@ -624,6 +624,9 @@ func (w *window) windowLifecycle() driver.Lifecycle {
 
 // updateEnvironment reads the environment again, after Windows broadcast
 // a settings change, and reports it when it changed.
+// maximized reports whether the window is maximized, or will be as it first shows.
+func (w *window) maximized() bool { return w.zoomed() || w.maximizeFirst && !w.chrome.fullScreen }
+
 func (w *window) updateEnvironment() {
 	env := w.environmentLazy()
 	w.reportFrameWindow()
