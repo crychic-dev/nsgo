@@ -70,6 +70,8 @@ type Options struct {
 	TitleBarHeight core.Points
 	// NativeInactiveAppearance is the main window's (nsgo.WindowNativeInactiveAppearance).
 	NativeInactiveAppearance bool
+	// MinimalControls has iPadOS put a window's controls above the app (nsgo.WindowMinimalControls).
+	MinimalControls bool
 	// Parent is the window NewView's view is made in (Windows).
 	Parent uintptr
 }
