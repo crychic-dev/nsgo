@@ -536,9 +536,7 @@ func decodeImageSource(src uintptr, r request) (decoded, error) {
 func LoadStillImage(ctx context.Context, src driver.ImageSource) (uintptr, CGSize) {
 	r := request{scale: uriScale(src.URI), ratio: 1, still: true}
 	var img decoded
-	if src.Animation != nil {
-		WithPool(func() { img = pixelAnimationImage(src, r) })
-	} else if src.Pixels != nil {
+	if src.Pixels != nil {
 		WithPool(func() { img = pixelsImage(src, r) })
 	} else if src.Compressed != nil {
 		var err error
@@ -747,68 +745,6 @@ func pixelsImage(src driver.ImageSource, r request) decoded {
 	return decoded{image: img, width: float64(w), height: float64(h), scale: 1, points: pointsOf(float64(w), float64(h), 1)}
 }
 
-func pixelAnimationImage(src driver.ImageSource, r request) decoded {
-	anim := src.Animation
-	first := anim.First()
-	if first == nil {
-		return decoded{}
-	}
-	w, h := first.Rect.Dx(), first.Rect.Dy()
-	count := len(anim.Frames)
-	if r.still {
-		count = 1
-	}
-	frames := make([]uintptr, 0, count)
-	delays := make([]float64, 0, count)
-	for i := range count {
-		f := anim.Frames[i]
-		if f.Pixels == nil || f.Pixels.Rect.Dx() != w || f.Pixels.Rect.Dy() != h {
-			continue
-		}
-		p := f.Pixels
-		if !driver.Packed(p) {
-			p = driver.CopyPixels(p)
-		}
-		img := rgbaImageInSpace(p.Pix, w, h, src.ColorSpace)
-		if img == 0 {
-			continue
-		}
-		d := f.Delay.Seconds()
-		if d <= 0.01 {
-			d = 0.1
-		}
-		frames = append(frames, img)
-		delays = append(delays, d)
-	}
-	if len(frames) == 0 {
-		return decoded{}
-	}
-	d := decoded{
-		image:  frames[0],
-		width:  float64(w),
-		height: float64(h),
-		scale:  1,
-		points: pointsOf(float64(w), float64(h), 1),
-		loops:  anim.Loops,
-	}
-	if len(frames) > 1 {
-		d.frames = frames
-		d.delays = delays
-		return d
-	}
-	if r.blur > 0 {
-		radius := r.blur * r.ratio
-		if ppp := (request{mode: r.mode, view: r.view, scale: 1}).pointsPerPixel(float64(w), float64(h)); ppp > 0 {
-			radius = r.blur / ppp
-		}
-		if out := blur(d.image, radius); out != 0 {
-			Release(d.image)
-			d.image = out
-		}
-	}
-	return d
-}
-
 // pointsOf returns the natural size of a w×h image whose pixels per point
 // are scale.
 func pointsOf(w, h, scale float64) driver.Size {
@@ -995,7 +931,7 @@ func hasSource(s driver.ImageSource) bool { return !s.Empty() }
 
 func sameSource(a, b driver.ImageSource) bool {
 	return a.URI == b.URI && driver.SameImageHeaders(a.Headers, b.Headers) && len(a.Data) == len(b.Data) && (len(a.Data) == 0 || &a.Data[0] == &b.Data[0]) &&
-		a.Compressed.Same(b.Compressed) && a.Pixels == b.Pixels && a.Animation == b.Animation && a.Offscreen.Same(b.Offscreen) && a.Version == b.Version
+		a.Compressed.Same(b.Compressed) && a.Pixels == b.Pixels && a.Offscreen.Same(b.Offscreen) && a.Version == b.Version
 }
 
 // ImageView shows an image view's source, and its placeholder until the
@@ -1150,7 +1086,7 @@ func (iv *ImageView) outgrown() bool {
 	// A frame the app draws shows at its own size, so only a decoded
 	// source shrinks.
 	src := iv.config.Source
-	return redecode(iv.reduced, src.Pixels == nil && src.Animation == nil && src.Offscreen == nil && src.Compressed == nil, r.maxPixels(w, h), have)
+	return redecode(iv.reduced, src.Pixels == nil && src.Offscreen == nil && src.Compressed == nil, r.maxPixels(w, h), have)
 }
 
 // redecode reports whether an image decoded with have pixels along its
@@ -1210,12 +1146,6 @@ func (iv *ImageView) Start(ratio float64) {
 	}
 	iv.load++
 	iv.redecoding = false
-	if src := iv.config.Source; src.Animation != nil {
-		iv.cancel = nil
-		img := pixelAnimationImage(src, iv.request(ratio))
-		iv.show(img, true, 0)
-		return
-	}
 	if src := iv.config.Source; src.Pixels != nil {
 		// A frame replaces the one shown in place: no blank, no events, no fade.
 		iv.cancel = nil

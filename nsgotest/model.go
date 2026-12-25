@@ -2906,7 +2906,7 @@ func (a *App) releaseCanvasImage(key string) {
 }
 
 func (a *App) touchEncodedImage(src driver.ImageSource) {
-	if src.Pixels != nil || src.Animation != nil || src.Offscreen != nil || src.Empty() {
+	if src.Pixels != nil || src.Offscreen != nil || src.Empty() {
 		return
 	}
 	key := src.Key()
@@ -2947,7 +2947,7 @@ func (a *App) evictEncodedImages() {
 }
 
 func (a *App) touchCanvasImage(src driver.ImageSource, pass uint64) {
-	if src.Pixels != nil || src.Animation != nil || src.Offscreen != nil || src.Empty() {
+	if src.Pixels != nil || src.Offscreen != nil || src.Empty() {
 		return
 	}
 	a.touchEncodedImage(src)

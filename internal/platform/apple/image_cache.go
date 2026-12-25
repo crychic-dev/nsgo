@@ -93,7 +93,7 @@ func makeDecodedKey(src driver.ImageSource, r request) (decodedCacheKey, bool) {
 
 // makeDecodedKeyHashed is makeDecodedKey with the SHA-256 of src.Data already computed, or nil to hash it.
 func makeDecodedKeyHashed(src driver.ImageSource, r request, sum *[32]byte) (decodedCacheKey, bool) {
-	if (src.URI == "" && len(src.Data) == 0) || src.Compressed != nil || src.Pixels != nil || src.Animation != nil || src.Offscreen != nil || driver.ImageSourceCheck(src) != nil {
+	if (src.URI == "" && len(src.Data) == 0) || src.Compressed != nil || src.Pixels != nil || src.Offscreen != nil || driver.ImageSourceCheck(src) != nil {
 		return decodedCacheKey{}, false
 	}
 	if r.blur > 0 {

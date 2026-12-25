@@ -113,7 +113,7 @@ func (w *window) refitPicture(v *view, s *imageSlot) {
 	}
 	pic := s.pic
 	if pic == nil || pic.svg || s.empty() || s.load != nil || s.redecode != nil ||
-		s.src.Compressed != nil || s.src.Pixels != nil || s.src.Animation != nil || s.src.Offscreen != nil {
+		s.src.Compressed != nil || s.src.Pixels != nil || s.src.Offscreen != nil {
 		return
 	}
 	request := w.imageDecodeRequest(v, s)

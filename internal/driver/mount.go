@@ -1871,11 +1871,6 @@ type ImageSource struct {
 	Pixels *image.RGBA
 	// Frozen promises the app never writes Pixels again, as for a decoded image it caches: the core then sends the buffer itself instead of a copy each time a view mounts it, unless its rows need packing at the origin.
 	Frozen bool
-	// Animation, when set, is an immutable sequence of pre-decoded premultiplied
-	// RGBA frames played natively on the platform's frame clock: nothing loads
-	// or decodes, no load events fire, and platforms reuse per-frame textures
-	// across loops and views sharing the same *PixelAnimation.
-	Animation *PixelAnimation
 	// Offscreen, when set, is a recorded 2D drawing that platforms render once into a retained offscreen surface keyed by (ID, Version) and reuse across frames without re-executing its drawing operations. Like Pixels, it loads nothing and fires no load events.
 	Offscreen *OffscreenCanvas
 	// Version tells frames written into the same Pixels apart: the same Pixels with another Version is shown again in place, the previous frame staying until the new one is drawn. For Offscreen it mirrors Offscreen.Version.
@@ -1900,30 +1895,6 @@ type ImageSource struct {
 	// svgKey identifies a normalized SVG document produced by driver.SVG on
 	// js/wasm so web backends can cache it separately and skip byte hashing.
 	svgKey string
-}
-
-// PixelFrame is one premultiplied RGBA frame of a PixelAnimation.
-type PixelFrame struct {
-	Pixels *image.RGBA
-	Delay  time.Duration
-}
-
-// PixelAnimation is an immutable sequence of pre-decoded premultiplied RGBA
-// frames played on the platform's animation clock without decoding encoded
-// image bytes. Every frame must have the same non-empty dimensions. Like
-// Frozen Pixels, the app must not mutate any frame buffer after publishing it.
-type PixelAnimation struct {
-	Frames []PixelFrame
-	// Loops is how many times the animation plays; 0 means forever.
-	Loops int
-}
-
-// First returns the first valid frame's pixels, or nil when a has none.
-func (a *PixelAnimation) First() *image.RGBA {
-	if a == nil || len(a.Frames) == 0 || a.Frames[0].Pixels == nil || a.Frames[0].Pixels.Rect.Empty() {
-		return nil
-	}
-	return a.Frames[0].Pixels
 }
 
 // IsSVGSource reports whether s is a browser-rendered SVG document produced by
@@ -1963,8 +1934,6 @@ func (s ImageSource) Key() string {
 		key = s.svgKey
 	case s.Offscreen != nil:
 		key = fmt.Sprintf("offscreen:%d:%d", s.Offscreen.ID, s.Offscreen.Version)
-	case s.Animation != nil:
-		key = fmt.Sprintf("anim:%p:%d", s.Animation, s.Version)
 	case s.Pixels != nil:
 		key = fmt.Sprintf("pixels:%p:%d", s.Pixels, s.Version)
 	case s.Compressed != nil:
@@ -2017,14 +1986,14 @@ func (s ImageSource) Key() string {
 func (s ImageSource) Same(o ImageSource) bool {
 	return s.URI == o.URI && SameImageHeaders(s.Headers, o.Headers) && s.Size == o.Size && s.Scales == o.Scales && len(s.Data) == len(o.Data) &&
 		(len(s.Data) == 0 || &s.Data[0] == &o.Data[0]) && s.Compressed.Same(o.Compressed) &&
-		s.Pixels == o.Pixels && s.Frozen == o.Frozen && s.Animation == o.Animation && s.Offscreen.Same(o.Offscreen) && s.Version == o.Version &&
+		s.Pixels == o.Pixels && s.Frozen == o.Frozen && s.Offscreen.Same(o.Offscreen) && s.Version == o.Version &&
 		s.ColorSpace == o.ColorSpace && maps.Equal(s.Variants, o.Variants) &&
 		(s.sourceCheck != nil) == (o.sourceCheck != nil) && s.svgKey == o.svgKey
 }
 
 // Empty reports whether s names no image.
 func (s ImageSource) Empty() bool {
-	return s.URI == "" && len(s.Data) == 0 && s.Compressed == nil && s.Pixels == nil && s.Animation == nil && s.Offscreen == nil
+	return s.URI == "" && len(s.Data) == 0 && s.Compressed == nil && s.Pixels == nil && s.Offscreen == nil
 }
 
 // CloneImageSource snapshots mutable Data, Pixels, Variants and Headers fields of src.

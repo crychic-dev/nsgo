@@ -253,10 +253,6 @@ type (
 	CompressedLevel = driver.CompressedLevel
 	// CompressedImage holds a GPU block-compressed 2D texture (BC1/BC3/BC7, ETC2, or ASTC 4x4) for ImageSource.Compressed.
 	CompressedImage = driver.CompressedImage
-	// PixelFrame is one premultiplied RGBA frame of a PixelAnimation.
-	PixelFrame = driver.PixelFrame
-	// PixelAnimation is an immutable sequence of pre-decoded premultiplied RGBA frames for ImageSource.Animation.
-	PixelAnimation = driver.PixelAnimation
 	// ImageSource is where an image comes from: a URI (https, file path, file:, data:), optional HTTP request Headers for remote URIs, bytes, such as a file embedded with go:embed (including KTX2), a GPU block-compressed texture (Compressed), pixels the app draws (Pixels and Version), or a retained offscreen canvas drawing (Offscreen).
 	ImageSource = driver.ImageSource
 	// OffscreenCanvas is a recorded 2D drawing snapshot attached to an ImageSource by OffscreenImage.Source.
