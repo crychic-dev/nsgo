@@ -120,19 +120,23 @@ type pathCacheKey struct {
 
 const maxCachedPaths = 128
 
-// pathCacheEntry is one cached path in bounded LRU order.
-type pathCacheEntry struct {
-	key  pathCacheKey
-	path uintptr
+// boundedPathCache keeps up to maxCachedPaths GskPath handles.
+type boundedPathCache = boundedHandleCache[pathCacheKey]
+
+// handleCacheEntry is one cached handle in bounded LRU order.
+type handleCacheEntry[K comparable] struct {
+	key    K
+	handle uintptr
 }
 
-// boundedPathCache keeps up to maxCachedPaths GskPath handles, evicting the
-// least recently used entry with release when full.
-type boundedPathCache struct {
-	entries []pathCacheEntry
+// boundedHandleCache keeps up to limit native handles (maxCachedPaths when
+// 0), evicting the least recently used entry with release when full.
+type boundedHandleCache[K comparable] struct {
+	limit   int
+	entries []handleCacheEntry[K]
 }
 
-func (c *boundedPathCache) get(key pathCacheKey) (uintptr, bool) {
+func (c *boundedHandleCache[K]) get(key K) (uintptr, bool) {
 	for i := range c.entries {
 		if c.entries[i].key == key {
 			if i > 0 {
@@ -140,32 +144,36 @@ func (c *boundedPathCache) get(key pathCacheKey) (uintptr, bool) {
 				copy(c.entries[1:i+1], c.entries[0:i])
 				c.entries[0] = e
 			}
-			return c.entries[0].path, true
+			return c.entries[0].handle, true
 		}
 	}
 	return 0, false
 }
 
-func (c *boundedPathCache) put(key pathCacheKey, path uintptr, release func(uintptr)) {
-	if len(c.entries) >= maxCachedPaths {
+func (c *boundedHandleCache[K]) put(key K, handle uintptr, release func(uintptr)) {
+	limit := c.limit
+	if limit <= 0 {
+		limit = maxCachedPaths
+	}
+	if len(c.entries) >= limit {
 		last := c.entries[len(c.entries)-1]
-		if release != nil && last.path != 0 {
-			release(last.path)
+		if release != nil && last.handle != 0 {
+			release(last.handle)
 		}
 		copy(c.entries[1:], c.entries[:len(c.entries)-1])
-		c.entries[0] = pathCacheEntry{key: key, path: path}
+		c.entries[0] = handleCacheEntry[K]{key: key, handle: handle}
 		return
 	}
-	c.entries = append(c.entries, pathCacheEntry{})
+	c.entries = append(c.entries, handleCacheEntry[K]{})
 	copy(c.entries[1:], c.entries[:len(c.entries)-1])
-	c.entries[0] = pathCacheEntry{key: key, path: path}
+	c.entries[0] = handleCacheEntry[K]{key: key, handle: handle}
 }
 
-func (c *boundedPathCache) clear(release func(uintptr)) {
+func (c *boundedHandleCache[K]) clear(release func(uintptr)) {
 	if release != nil {
 		for _, e := range c.entries {
-			if e.path != 0 {
-				release(e.path)
+			if e.handle != 0 {
+				release(e.handle)
 			}
 		}
 	}
