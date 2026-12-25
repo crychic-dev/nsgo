@@ -1800,7 +1800,7 @@ func (a *App) WaitForGone(selector string, timeout time.Duration) {
 	a.WaitUntil(timeout, func() bool { return len(a.Query(selector)) == 0 })
 }
 
-// WaitUntil settles until cond holds, failing the test after timeout. Headless it budgets up to timeout of virtual time independently of CPU speed (unless ManualFrames was set) and waits up to timeout of real time for work on other goroutines. Frames, posts, finite animations, audio, notifications and surface work advance immediately. When only future timers or endless animations remain, the clock follows real time so a background result can still start a timer or transition.
+// WaitUntil settles until cond holds, failing the test after timeout. Headless it budgets up to timeout of virtual time independently of CPU speed (unless ManualFrames was set) and waits up to timeout of real time for work on other goroutines. Posts, finite animations, audio, notifications and surface work advance immediately. When only display frames the app asked for, future timers or endless animations remain, the clock follows real time, so a frame loop such as a video's leaves time for the goroutines it waits for and a background result can still start a timer or transition.
 // On a target it waits up to timeout of real time and takes a step's frames between checks, moving the clock only while a style transition waits for its OnTransitionEnd.
 func (a *App) WaitUntil(timeout time.Duration, cond func() bool) {
 	a.t.Helper()
@@ -1871,7 +1871,7 @@ func (a *App) waitUntil(timeout time.Duration, cond func() bool) bool {
 }
 
 func (a *App) hasImmediateVirtualWork() bool {
-	return a.wantsFrame() || a.hasPendingPosts() || a.hasPlayingAudio() || len(a.PendingNotifications) > 0 || a.surfaceWork()
+	return a.hasPendingPosts() || a.hasPlayingAudio() || len(a.PendingNotifications) > 0 || a.surfaceWork()
 }
 
 // surfaceEnv is the app's environment env as the platform reports it to surface: a window or a panel that is transparent reports it, as on a compositing desktop, and a window SetWindowEnvironment changed reports its own state. A native window handle and portal parent are each window's own, so the app's is not every window's: one only SetWindowEnvironment gives.
