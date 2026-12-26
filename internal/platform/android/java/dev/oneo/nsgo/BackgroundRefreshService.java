@@ -49,6 +49,8 @@ public final class BackgroundRefreshService extends JobService {
     static final String NAMESPACE = "dev.oneo.nsgo";
     /** How long a process this service started may take to end its run after the system stops the job, before the service ends the process. */
     static long stopGraceMs = 10_000;
+    /** How long a headless engine stays warm after a successful push run to serve burst pushes without a cold restart. */
+    static long headlessIdleGraceMs = 20_000;
 
     private static final Handler main = new Handler(Looper.getMainLooper());
 
@@ -59,6 +61,9 @@ public final class BackgroundRefreshService extends JobService {
     private static NsgoEngine headless;
     /** Set once headless's last run ended, while its end waits on the main thread: no view takes it over then. */
     private static boolean headlessEnding;
+    /** Generation and pending idle-shutdown task for warm headless push reuse. */
+    private static long headlessIdleGen;
+    private static Runnable headlessIdleTask;
 
     /** One run the system started: the job it belongs to and the engine running it. */
     private static final class Run {
@@ -213,8 +218,11 @@ public final class BackgroundRefreshService extends JobService {
             }
             synchronized (BackgroundRefreshService.class) {
                 if (started) headless = engine;
-                // A run keeps an engine whose last run just ended.
-                if (engine == headless) headlessEnding = false;
+                // A run keeps an engine whose last run just ended or is idling warm.
+                if (engine == headless) {
+                    headlessEnding = false;
+                    cancelHeadlessIdleLocked();
+                }
                 run = new Run(++nextRun, service, params, work, engine);
                 runs.put(run.id, run);
             }
@@ -251,6 +259,12 @@ public final class BackgroundRefreshService extends JobService {
     }
 
     @Override
+    public void onNetworkChanged(JobParameters params) {
+        // The Go client monitors network transitions directly when running.
+        Log.d(TAG, "background refresh: network changed for job " + params.getJobId());
+    }
+
+    @Override
     public boolean onStopJob(JobParameters params) {
         Run run = null;
         synchronized (BackgroundRefreshService.class) {
@@ -277,20 +291,57 @@ public final class BackgroundRefreshService extends JobService {
         return run.work != null;
     }
 
+    /** Reports whether any active run uses engine. Caller holds BackgroundRefreshService.class. */
+    private static boolean hasRunsLocked(NsgoEngine engine) {
+        for (Run r : runs.values()) {
+            if (r.engine == engine) return true;
+        }
+        return false;
+    }
+
+    /** Cancels any pending warm-idle shutdown for headless. Caller holds BackgroundRefreshService.class. */
+    private static void cancelHeadlessIdleLocked() {
+        headlessIdleGen++;
+        Runnable task = headlessIdleTask;
+        headlessIdleTask = null;
+        if (task != null) main.removeCallbacks(task);
+    }
+
     /** Reports whether engine is the one this service started and no run still uses it, which its end then waits for. The caller removed the run that ended and holds BackgroundRefreshService.class. */
     private static boolean lastHeadlessRunLocked(NsgoEngine engine) {
-        if (engine != headless) return false;
-        for (Run r : runs.values()) {
-            if (r.engine == engine) return false;
-        }
+        if (engine != headless || hasRunsLocked(engine)) return false;
+        cancelHeadlessIdleLocked();
         headlessEnding = true;
         return true;
+    }
+
+    /** Schedules an opportunistic idle shutdown after a successful push run, keeping the process warm briefly for bursts without holding the JobScheduler job open. */
+    private static void scheduleHeadlessIdle(NsgoEngine engine) {
+        final long gen;
+        final Runnable task;
+        synchronized (BackgroundRefreshService.class) {
+            if (engine != headless || headlessEnding || hasRunsLocked(engine)) return;
+            cancelHeadlessIdleLocked();
+            gen = headlessIdleGen;
+            task = () -> {
+                synchronized (BackgroundRefreshService.class) {
+                    if (engine != headless || gen != headlessIdleGen || hasRunsLocked(engine)) return;
+                    headless = null;
+                    headlessEnding = false;
+                    headlessIdleTask = null;
+                }
+                engine.destroy();
+            };
+            headlessIdleTask = task;
+        }
+        main.postDelayed(task, headlessIdleGraceMs);
     }
 
     /** Ends engine, on the main thread, unless a run or a view took it back since its last run ended. */
     private static void endHeadless(NsgoEngine engine) {
         synchronized (BackgroundRefreshService.class) {
             if (engine != headless || !headlessEnding) return;
+            cancelHeadlessIdleLocked();
             headless = null;
             headlessEnding = false;
         }
@@ -303,6 +354,7 @@ public final class BackgroundRefreshService extends JobService {
     static NsgoEngine adopt() {
         synchronized (BackgroundRefreshService.class) {
             if (headless == null || headlessEnding) return null;
+            cancelHeadlessIdleLocked();
             NsgoEngine engine = headless;
             headless = null;
             return engine;
@@ -313,6 +365,7 @@ public final class BackgroundRefreshService extends JobService {
     static void endHeadless() {
         NsgoEngine engine;
         synchronized (BackgroundRefreshService.class) {
+            cancelHeadlessIdleLocked();
             engine = headless;
             headless = null;
             headlessEnding = false;
@@ -364,6 +417,16 @@ public final class BackgroundRefreshService extends JobService {
                     answer.put("distributors", Push.distributors(context));
                 } catch (JSONException | RuntimeException e) {
                     Log.w(TAG, "cannot list the push distributors", e);
+                }
+                owner.write(Protocol.BACKGROUND_REFRESH, report(answer));
+                break;
+            }
+            case "push_registrations": {
+                JSONObjectBuilder answer = new JSONObjectBuilder().put("op", "registrations").put("seq", cmd.optLong("seq"));
+                try {
+                    answer.put("registrations", Push.registrations(context));
+                } catch (JSONException | RuntimeException e) {
+                    Log.w(TAG, "cannot list the push registrations", e);
                 }
                 owner.write(Protocol.BACKGROUND_REFRESH, report(answer));
                 break;
@@ -465,18 +528,33 @@ public final class BackgroundRefreshService extends JobService {
                 .put("op", "notified").put("seq", cmd.optLong("seq")).put("shown", shown)));
     }
 
-    /** Ends a run as its handler returned: the job finishes, retried sooner after a failure, and an engine this service started ends with its last run. */
+    /** Ends a run as its handler returned: the job finishes, retried sooner after a failure, and an engine this service started ends with its last run (or stays warm briefly after a successful push run). */
     private static void finish(long id, boolean ok) {
         Run run;
-        boolean end;
+        boolean endImmediate = false;
+        boolean keepWarm = false;
         synchronized (BackgroundRefreshService.class) {
             run = runs.remove(id);
             if (run == null) return;
-            end = lastHeadlessRunLocked(run.engine);
+            if (run.engine == headless && !hasRunsLocked(run.engine)) {
+                if (ok && run.work != null && headlessIdleGraceMs > 0) {
+                    keepWarm = true;
+                } else {
+                    cancelHeadlessIdleLocked();
+                    headlessEnding = true;
+                    endImmediate = true;
+                }
+            }
         }
+        final boolean immediate = endImmediate;
+        final boolean idle = keepWarm;
         main.post(() -> {
             if (!run.stopped) run.finish(ok);
-            if (end) endHeadless(run.engine);
+            if (immediate) {
+                endHeadless(run.engine);
+            } else if (idle) {
+                scheduleHeadlessIdle(run.engine);
+            }
         });
     }
 
@@ -485,6 +563,7 @@ public final class BackgroundRefreshService extends JobService {
         List<Run> ended = new ArrayList<>();
         synchronized (BackgroundRefreshService.class) {
             if (owner == headless) {
+                cancelHeadlessIdleLocked();
                 headless = null;
                 headlessEnding = false;
             }

@@ -66,6 +66,8 @@ type backgroundReport struct {
 	Events []driver.PushEvent `json:"events"`
 	// Distributors answers a push_distributors.
 	Distributors []driver.PushDistributor `json:"distributors"`
+	// Registrations answers a push_registrations.
+	Registrations []driver.PushRegistration `json:"registrations"`
 	// Error is a schedule's failure: unavailable where the manifest declares no BackgroundRefreshService, else what the system said; empty once the job is scheduled.
 	Error string `json:"error"`
 }
@@ -126,6 +128,12 @@ func (b *backgroundRefresh) pushHost() *driver.PushHost {
 			defer cancel()
 			r, err := b.ask(ctx, backgroundCommand{Op: "push_distributors"})
 			return r.Distributors, pushHostError(err)
+		},
+		Registrations: func() ([]driver.PushRegistration, error) {
+			ctx, cancel := context.WithTimeout(context.Background(), pushListWait)
+			defer cancel()
+			r, err := b.ask(ctx, backgroundCommand{Op: "push_registrations"})
+			return r.Registrations, pushHostError(err)
 		},
 		Register: func(distributor, instance, description string) error {
 			return pushHostError(b.command(backgroundCommand{Op: "push_register", Distributor: distributor, Instance: instance, Description: description}))
@@ -269,7 +277,7 @@ func (b *backgroundRefresh) report(payload []byte) {
 		if cancel != nil {
 			cancel()
 		}
-	case "scheduled", "notified", "distributors":
+	case "scheduled", "notified", "distributors", "registrations":
 		b.mu.Lock()
 		answer := b.answers[r.Seq]
 		delete(b.answers, r.Seq)

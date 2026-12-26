@@ -9,7 +9,10 @@ import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.os.Build;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
 import java.util.UUID;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -82,6 +85,23 @@ final class Push {
     /** Tells r's distributor that its message id arrived. */
     static void acknowledge(Context context, Registration r, String id) {
         send(context, r, new Intent(MESSAGE_ACK).putExtra("id", id));
+    }
+
+    /** The stored registrations without their secret tokens, sorted by instance. */
+    static synchronized JSONArray registrations(Context context) throws JSONException {
+        SharedPreferences store = store(context);
+        List<String> instances = new ArrayList<>(store.getAll().keySet());
+        Collections.sort(instances);
+        JSONArray found = new JSONArray();
+        for (String instance : instances) {
+            Registration r = parse(instance, store.getString(instance, null));
+            if (r == null) continue;
+            found.put(new JSONObject()
+                    .put("instance", r.instance)
+                    .put("distributor", r.distributor)
+                    .put("active", r.active));
+        }
+        return found;
     }
 
     /** The registration token belongs to, null for none. */

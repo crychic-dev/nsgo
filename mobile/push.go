@@ -7,6 +7,10 @@ type (
 	// other apps through UnifiedPush (https://unifiedpush.org), such as ntfy.
 	PushDistributor = core.PushDistributor
 
+	// PushRegistration is a stored UnifiedPush registration for an instance and
+	// whether its distributor has returned an endpoint.
+	PushRegistration = core.PushRegistration
+
 	// PushRun is one run of the handler OnPush sets. Like a background refresh
 	// it reaches the app's storage, secrets and notifications without a view.
 	PushRun = core.PushRun
@@ -72,6 +76,11 @@ func PushSupported() bool { return core.PushSupported() }
 // PushDistributors lists the distributors installed on the device. It waits for
 // the system's answer, so call it off the engine's goroutine.
 func PushDistributors() ([]PushDistributor, error) { return core.PushDistributors() }
+
+// PushRegistrations lists the app's stored UnifiedPush registrations and
+// whether each has received an endpoint from its distributor. It waits for the
+// system's answer, so call it off the engine's goroutine.
+func PushRegistrations() ([]PushRegistration, error) { return core.PushRegistrations() }
 
 // RegisterPush asks the distributor with the ID distributor for an endpoint for
 // instance, the app's own name for the registration, such as an account's ID.

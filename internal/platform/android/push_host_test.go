@@ -112,4 +112,22 @@ func TestConnectPushWorksWithoutSurface(t *testing.T) {
 	if l := <-answer; l.err != nil || !slices.Equal(l.found, []driver.PushDistributor{{ID: "io.heckel.ntfy", Name: "ntfy"}}) {
 		t.Errorf("Distributors returned %+v", l)
 	}
+
+	type regList struct {
+		found []driver.PushRegistration
+		err   error
+	}
+	regAnswer := make(chan regList, 1)
+	go func() {
+		found, err := host.Registrations()
+		regAnswer <- regList{found, err}
+	}()
+	cmd = read()
+	if cmd.Op != "push_registrations" || cmd.Seq == 0 {
+		t.Fatalf("Registrations sent %+v", cmd)
+	}
+	s.background.report(fmt.Appendf(nil, `{"op":"registrations","seq":%d,"registrations":[{"instance":"alice","distributor":"io.heckel.ntfy","active":true}]}`, cmd.Seq))
+	if r := <-regAnswer; r.err != nil || !slices.Equal(r.found, []driver.PushRegistration{{Instance: "alice", Distributor: "io.heckel.ntfy", Active: true}}) {
+		t.Errorf("Registrations returned %+v", r)
+	}
 }

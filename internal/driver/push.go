@@ -19,6 +19,13 @@ type PushDistributor struct {
 	Name string `json:"name"`
 }
 
+// PushRegistration is core's PushRegistration.
+type PushRegistration struct {
+	Instance    string `json:"instance"`
+	Distributor string `json:"distributor"`
+	Active      bool   `json:"active"`
+}
+
 // PushEvent is core's PushEvent, with its kind and failure as the platform names them.
 type PushEvent struct {
 	Kind     string `json:"kind"`
@@ -34,6 +41,8 @@ type PushHost struct {
 	Run *BackgroundRefreshHost
 	// Distributors lists the apps that can receive the app's messages.
 	Distributors func() ([]PushDistributor, error)
+	// Registrations lists the stored push registrations and whether each received an endpoint.
+	Registrations func() ([]PushRegistration, error)
 	// Register asks distributor for an endpoint for instance, which an event answers.
 	Register func(distributor, instance, description string) error
 	// Unregister ends instance's registration.

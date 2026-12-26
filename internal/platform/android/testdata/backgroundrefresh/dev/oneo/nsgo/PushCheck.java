@@ -38,8 +38,12 @@ public final class PushCheck {
         expect(Notifications.closed.equals(List.of("room:1")), "closed " + Notifications.closed);
     }
 
-    private static void registration() {
+    private static void registration() throws Exception {
         register("io.heckel.ntfy");
+        NsgoEngine regCheck = new NsgoEngine(context);
+        command(regCheck, "{\"op\":\"push_registrations\",\"seq\":10}");
+        JSONObject pendingRegs = new JSONObject(regCheck.written.get(0));
+        expect(pendingRegs.optLong("seq") == 10 && pendingRegs.optString("registrations").equals("[{\"instance\":\"alice\",\"distributor\":\"io.heckel.ntfy\",\"active\":false}]"), "pending registrations " + pendingRegs);
         Intent first = last(DISTRIBUTOR + "REGISTER", "io.heckel.ntfy");
         String token = first.getStringExtra("token");
         expect(token.length() == 36 && first.extras.get("pi") != null && first.getStringExtra("application").equals("dev.oneo.nsgo.test") && first.getStringExtra("message").equals("Alice"), "REGISTER carries " + first.extras);
@@ -57,6 +61,10 @@ public final class PushCheck {
         expect(Context.sent.size() == sent && events().isEmpty(), "a message without the token reached the app");
 
         receive("NEW_ENDPOINT", new Intent(CONNECTOR + "NEW_ENDPOINT").putExtra("token", token).putExtra("id", "7").putExtra("endpoint", "https://ntfy.sh/up1"));
+        NsgoEngine activeCheck = new NsgoEngine(context);
+        command(activeCheck, "{\"op\":\"push_registrations\",\"seq\":11}");
+        JSONObject activeRegs = new JSONObject(activeCheck.written.get(0));
+        expect(activeRegs.optLong("seq") == 11 && activeRegs.optString("registrations").equals("[{\"instance\":\"alice\",\"distributor\":\"io.heckel.ntfy\",\"active\":true}]"), "active registrations " + activeRegs);
         Intent ack = last(DISTRIBUTOR + "MESSAGE_ACK", "io.heckel.ntfy");
         expect(ack.getStringExtra("id").equals("7") && ack.getStringExtra("token").equals(token), "acknowledged with " + ack.extras);
         expect(events().size() == 1 && event(0, "kind").equals("registered") && event(0, "instance").equals("alice") && event(0, "endpoint").equals("https://ntfy.sh/up1"), "endpoint event " + events());
@@ -146,6 +154,40 @@ public final class PushCheck {
         expect(service.onStopJob(new JobParameters(BackgroundRefreshService.PUSH_JOB_ID)), "a stopped push job is not run again");
         done(engine, 0, true);
         expect(!engine.isAlive() && service.finished.isEmpty() && job.running.size() == 1, "a stopped job was finished");
+
+        // A successful push run keeps the headless engine warm briefly for burst pushes without holding JobScheduler open.
+        service = new BackgroundRefreshService();
+        service.onNetworkChanged(new JobParameters(BackgroundRefreshService.PUSH_JOB_ID));
+        job = new JobParameters(BackgroundRefreshService.PUSH_JOB_ID);
+        job.waiting.add(message("burst1"));
+        int beforeBurst = NsgoEngine.started;
+        expect(service.onStartJob(job), "burst1 did not start");
+        engine = NsgoEngine.running();
+        expect(NsgoEngine.started == beforeBurst + 1, "burst1 did not start headless engine");
+        long burstRun1 = new JSONObject(engine.written.get(0)).optLong("run");
+        command(engine, "{\"op\":\"done\",\"run\":" + burstRun1 + ",\"ok\":true}");
+        Handler.drainImmediate();
+        expect(engine.isAlive() && job.running.isEmpty() && service.finished.isEmpty(), "burst1 did not complete work while staying warm");
+        // Second burst push arrives during the idle window and reuses the same headless engine.
+        job.waiting.add(message("burst2"));
+        expect(service.onStartJob(job), "burst2 did not start");
+        expect(NsgoEngine.running() == engine && NsgoEngine.started == beforeBurst + 1, "burst2 started a second engine");
+        done(engine, 1, true);
+        expect(!engine.isAlive() && job.running.isEmpty(), "idle timer did not shut down warm engine");
+
+        // A view arriving during the warm idle window adopts the warm engine and cancels idle shutdown.
+        service = new BackgroundRefreshService();
+        job = new JobParameters(BackgroundRefreshService.PUSH_JOB_ID);
+        job.waiting.add(message("adoptwarm"));
+        expect(service.onStartJob(job), "adoptwarm did not start");
+        engine = NsgoEngine.running();
+        long adoptRun = new JSONObject(engine.written.get(0)).optLong("run");
+        command(engine, "{\"op\":\"done\",\"run\":" + adoptRun + ",\"ok\":true}");
+        Handler.drainImmediate();
+        expect(BackgroundRefreshService.adopt() == engine, "view did not adopt warm headless engine");
+        Handler.drain();
+        expect(engine.isAlive(), "idle timer destroyed adopted engine");
+        engine.destroy();
 
         // An engine that cannot take the run leaves the events for a later job.
         NsgoEngine.refuseWrites = true;

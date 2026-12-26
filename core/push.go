@@ -23,6 +23,16 @@ type PushDistributor struct {
 	Name string
 }
 
+// PushRegistration is mobile.PushRegistration.
+type PushRegistration struct {
+	// Instance is the registration's app-chosen identifier.
+	Instance string
+	// Distributor is the distributor's package name.
+	Distributor string
+	// Active reports whether the distributor answered with an endpoint.
+	Active bool
+}
+
 // PushEventKind is mobile.PushEventKind.
 type PushEventKind string
 
@@ -103,6 +113,23 @@ func PushDistributors() ([]PushDistributor, error) {
 		distributors[i] = PushDistributor(d)
 	}
 	return distributors, nil
+}
+
+// PushRegistrations implements mobile.PushRegistrations.
+func PushRegistrations() ([]PushRegistration, error) {
+	host := driver.CurrentPushHost()
+	if host == nil || host.Registrations == nil {
+		return nil, ErrPushUnavailable
+	}
+	found, err := host.Registrations()
+	if err != nil {
+		return nil, pushError(err)
+	}
+	regs := make([]PushRegistration, len(found))
+	for i, r := range found {
+		regs[i] = PushRegistration(r)
+	}
+	return regs, nil
 }
 
 // maxPushDescription is how many bytes of a registration's description UnifiedPush allows.

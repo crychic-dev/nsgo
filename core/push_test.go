@@ -21,6 +21,9 @@ func TestPushNeedsAHostAndAHandler(t *testing.T) {
 	if _, err := core.PushDistributors(); !errors.Is(err, core.ErrPushUnavailable) {
 		t.Errorf("distributors without a host: %v", err)
 	}
+	if _, err := core.PushRegistrations(); !errors.Is(err, core.ErrPushUnavailable) {
+		t.Errorf("registrations without a host: %v", err)
+	}
 	if err := core.RegisterPush("io.heckel.ntfy", "alice", ""); !errors.Is(err, core.ErrPushUnavailable) {
 		t.Errorf("register without a host: %v", err)
 	}
@@ -85,6 +88,9 @@ func TestPushRegistersAndDelivers(t *testing.T) {
 	if got := app.PushRegistrations(); !maps.Equal(got, want) {
 		t.Errorf("registrations %v, want %v", got, want)
 	}
+	if regs, err := core.PushRegistrations(); err != nil || !slices.Equal(regs, []core.PushRegistration{{Instance: "alice", Distributor: ntfy.ID, Active: false}}) {
+		t.Errorf("PushRegistrations before registered = %+v, %v", regs, err)
+	}
 
 	events := []core.PushEvent{
 		{Kind: core.PushRegistered, Instance: "alice", Endpoint: "https://ntfy.sh/up1"},
@@ -95,6 +101,9 @@ func TestPushRegistersAndDelivers(t *testing.T) {
 	}
 	if !reflect.DeepEqual(heard, events) {
 		t.Errorf("heard %+v, want %+v", heard, events)
+	}
+	if regs, err := core.PushRegistrations(); err != nil || !slices.Equal(regs, []core.PushRegistration{{Instance: "alice", Distributor: ntfy.ID, Active: true}}) {
+		t.Errorf("PushRegistrations after registered = %+v, %v", regs, err)
 	}
 	if len(app.Notifications) != 1 || app.Notifications[0].ID != "alice" || app.Notifications[0].Title != "hello" {
 		t.Errorf("notifications %+v", app.Notifications)

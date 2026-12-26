@@ -3,6 +3,7 @@ package nsgotest
 import (
 	"context"
 	"maps"
+	"slices"
 	"sync"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -14,6 +15,8 @@ type PushRegistration struct {
 	// Distributor is the ID of the distributor it is with.
 	Distributor string
 	Description string
+	// Active reports whether a PushRegistered event arrived for this registration.
+	Active bool
 }
 
 type pushModel struct {
@@ -41,10 +44,27 @@ func (p *pushModel) connect(a *App) {
 			}
 			return found, nil
 		},
+		Registrations: func() ([]driver.PushRegistration, error) {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			keys := slices.Sorted(maps.Keys(p.registrations))
+			out := make([]driver.PushRegistration, 0, len(keys))
+			for _, k := range keys {
+				r := p.registrations[k]
+				out = append(out, driver.PushRegistration{
+					Instance:    k,
+					Distributor: r.Distributor,
+					Active:      r.Active,
+				})
+			}
+			return out, nil
+		},
 		Register: func(distributor, instance, description string) error {
 			p.mu.Lock()
 			defer p.mu.Unlock()
-			p.registrations[instance] = PushRegistration{Distributor: distributor, Description: description}
+			prev, ok := p.registrations[instance]
+			active := ok && prev.Distributor == distributor && prev.Active
+			p.registrations[instance] = PushRegistration{Distributor: distributor, Description: description, Active: active}
 			return nil
 		},
 		Unregister: func(instance string) error {
@@ -80,6 +100,23 @@ func (a *App) DeliverPush(ctx context.Context, events ...core.PushEvent) error {
 		a.t.Fatal("nsgotest: DeliverPush needs the Push option")
 		return nil
 	}
+	a.push.mu.Lock()
+	for _, e := range events {
+		switch e.Kind {
+		case core.PushRegistered:
+			if r, ok := a.push.registrations[e.Instance]; ok {
+				r.Active = true
+				a.push.registrations[e.Instance] = r
+			}
+		case core.PushUnregistered:
+			delete(a.push.registrations, e.Instance)
+		case core.PushFailed:
+			if r, ok := a.push.registrations[e.Instance]; ok && !r.Active {
+				delete(a.push.registrations, e.Instance)
+			}
+		}
+	}
+	a.push.mu.Unlock()
 	sent := make([]driver.PushEvent, len(events))
 	for i, e := range events {
 		sent[i] = driver.PushEvent{Kind: string(e.Kind), Instance: e.Instance, Endpoint: e.Endpoint, Message: e.Message, Failure: string(e.Failure)}
