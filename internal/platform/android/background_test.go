@@ -183,7 +183,7 @@ func TestBackgroundRefreshServiceRuntime(t *testing.T) {
 	runBackgroundCheck(t, "BackgroundRefreshCheck")
 }
 
-// TestPushRuntime runs the real Push, PushReceiver and BackgroundRefreshService against the same stubs: a registration's life with its distributor, and its events' way to the app.
+// TestPushRuntime runs the real Push, PushReceiver, GmsPush, GmsPushReceiver and BackgroundRefreshService against the same stubs: a registration's life with its distributor, GMS included, and its events' way to the app.
 func TestPushRuntime(t *testing.T) {
 	runBackgroundCheck(t, "PushCheck")
 }
@@ -198,7 +198,7 @@ func runBackgroundCheck(t *testing.T, check string) {
 	javac, java := androidJDK(t)
 	classes := t.TempDir()
 	args := []string{"-d", classes}
-	for _, name := range []string{"BackgroundRefreshService", "BackgroundSettings", "Protocol", "Push", "PushReceiver"} {
+	for _, name := range []string{"BackgroundRefreshService", "BackgroundSettings", "GmsPush", "GmsPushReceiver", "Protocol", "Push", "PushReceiver"} {
 		args = append(args, "java/dev/oneo/nsgo/"+name+".java")
 	}
 	if err := filepath.WalkDir("testdata/backgroundrefresh", func(path string, entry fs.DirEntry, err error) error {

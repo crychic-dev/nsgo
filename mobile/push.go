@@ -25,6 +25,11 @@ type (
 	PushFailure = core.PushFailure
 )
 
+// PushDistributorGMS is the ID PushDistributors gives Google Play services or
+// microG when nsgo.yaml sets android.fcm. An instance registered with it gets
+// an endpoint on the app's push gateway, which passes messages on through FCM.
+const PushDistributorGMS = core.PushDistributorGMS
+
 const (
 	// PushRegistered gives the instance's endpoint, for the app's server.
 	PushRegistered = core.PushRegistered

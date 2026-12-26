@@ -844,6 +844,64 @@ func TestEncodeManifestUnifiedPush(t *testing.T) {
 	}
 }
 
+func TestEncodeManifestFCM(t *testing.T) {
+	for _, fcm := range []FCM{{}, {Sender: 431467647666, Endpoint: "https://push.example/fcm/"}} {
+		data, err := EncodeManifest(androidruntime.Manifest, Manifest{Package: "dev.oneo.nsgo.test", UnifiedPush: true, FCM: fcm})
+		if err != nil {
+			t.Fatal(err)
+		}
+		root := decodeXML(t, data).root
+		enabled := fcm.Sender > 0
+		finds := false
+		for _, kid := range root.child(t, "queries").kids {
+			if kid.name == "package" && kid.string(t, "name") == GmsPackage {
+				finds = true
+			}
+		}
+		asks := false
+		for _, kid := range root.kids {
+			if kid.name == "uses-permission" && kid.string(t, "name") == GmsReceivePermission {
+				asks = true
+			}
+		}
+		var receiver *xmlNode
+		meta := map[string]string{}
+		for _, kid := range root.child(t, "application").kids {
+			switch {
+			case kid.name == "receiver" && kid.string(t, "name") == GmsPushReceiver:
+				receiver = kid
+			case kid.name == "meta-data":
+				meta[kid.string(t, "name")] = kid.string(t, "value")
+			}
+		}
+		if finds != enabled || asks != enabled || (receiver != nil) != enabled {
+			t.Fatalf("fcm %+v: the manifest finds GMS: %v, asks for its permission: %v, declares the receiver: %v", fcm, finds, asks, receiver != nil)
+		}
+		if !enabled {
+			if _, ok := meta[FCMSenderMeta]; ok {
+				t.Errorf("a manifest without FCM has %s", FCMSenderMeta)
+			}
+			continue
+		}
+		if receiver.value(t, "exported") == 0 || receiver.string(t, "permission") != GmsSendPermission {
+			t.Errorf("GmsPushReceiver exported %d, permission %q", receiver.value(t, "exported"), receiver.string(t, "permission"))
+		}
+		got, want := "", ""
+		for _, action := range receiver.child(t, "intent-filter").kids {
+			got += action.string(t, "name") + "\n"
+		}
+		for _, name := range GmsActions {
+			want += name + "\n"
+		}
+		if got != want {
+			t.Errorf("GmsPushReceiver hears\n%swant\n%s", got, want)
+		}
+		if meta[FCMSenderMeta] != "431467647666" || meta[FCMEndpointMeta] != "https://push.example/fcm/" {
+			t.Errorf("meta-data %v", meta)
+		}
+	}
+}
+
 func TestEncodeManifestBackgroundDownloads(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		m := Manifest{Package: "dev.oneo.nsgo.test", BackgroundDownloads: enabled}

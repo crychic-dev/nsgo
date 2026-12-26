@@ -114,6 +114,9 @@ func TestAndroidPackagingSettingsValidation(t *testing.T) {
 	if cfg, err := load(t, "name: App\nandroid:\n  push: unifiedpush\n"); err != nil || cfg.Android.Push != AndroidPushUnifiedPush {
 		t.Errorf("push: unifiedpush loaded %+v: %v", cfg, err)
 	}
+	if cfg, err := load(t, "name: App\nandroid:\n  push: unifiedpush\n  fcm:\n    sender: 431467647666\n    endpoint: https://push.example/fcm/\n"); err != nil || cfg.Android.FCM != (AndroidFCMConfig{Sender: 431467647666, Endpoint: "https://push.example/fcm/"}) {
+		t.Errorf("fcm loaded %+v: %v", cfg, err)
+	}
 	for _, orientation := range AndroidScreenOrientations {
 		if _, err := load(t, "name: App\nandroid:\n  screen_orientation: "+orientation+"\n"); err != nil {
 			t.Errorf("screen_orientation %s: %v", orientation, err)
@@ -125,6 +128,10 @@ func TestAndroidPackagingSettingsValidation(t *testing.T) {
 		{"min_sdk above target_sdk", "name: App\nandroid:\n  min_sdk: 35\n  target_sdk: 34\n", "exceeds target_sdk 34"},
 		{"negative target_sdk", "name: App\nandroid:\n  target_sdk: -1\n", "android.target_sdk: must be positive"},
 		{"unknown push", "name: App\nandroid:\n  push: fcm\n", `android.push: "fcm" is not unifiedpush`},
+		{"fcm without push", "name: App\nandroid:\n  fcm:\n    sender: 1\n    endpoint: https://push.example/\n", "android.fcm: needs android.push: unifiedpush"},
+		{"fcm without sender", "name: App\nandroid:\n  push: unifiedpush\n  fcm:\n    endpoint: https://push.example/\n", "android.fcm.sender: must be the Firebase project number"},
+		{"fcm over http", "name: App\nandroid:\n  push: unifiedpush\n  fcm:\n    sender: 1\n    endpoint: http://push.example/\n", `android.fcm.endpoint: "http://push.example/" is not an https URL ending in /`},
+		{"fcm endpoint without slash", "name: App\nandroid:\n  push: unifiedpush\n  fcm:\n    sender: 1\n    endpoint: https://push.example/fcm\n", "is not an https URL ending in /"},
 		{"unknown orientation", "name: App\nandroid:\n  screen_orientation: Landscape\n", `android.screen_orientation: "Landscape" is not one of`},
 		{"channel lowers min_sdk", "name: App\nandroid:\n  min_sdk: 30\n  channels:\n    xiaomi:\n      min_sdk: 29\n", "below android.min_sdk 30"},
 		{"channel target below min_sdk", "name: App\nandroid:\n  min_sdk: 33\n  channels:\n    xiaomi:\n      target_sdk: 32\n", "min_sdk 33 exceeds target_sdk 32"},

@@ -19,7 +19,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * Registers the app with UnifiedPush distributors (mobile.RegisterPush), apps such as ntfy that receive push messages for others, as the specification AND_3 says (https://unifiedpush.org/developers/spec/android/). PushReceiver hears their answers and messages.
+ * Registers the app with UnifiedPush distributors (mobile.RegisterPush), apps such as ntfy that receive push messages for others, as the specification AND_3 says (https://unifiedpush.org/developers/spec/android/). PushReceiver hears their answers and messages. With android.fcm, GMS is one more distributor, which GmsPush registers with.
  *
  * A registration is an instance, the app's own name for it, and a random token the distributor knows it by. Registrations outlive the process, so that a message that starts the app finds its instance.
  */
@@ -55,6 +55,7 @@ final class Push {
             if (!receiver.exported || !seen.add(receiver.packageName)) continue;
             found.put(new JSONObject().put("id", receiver.packageName).put("name", String.valueOf(receiver.applicationInfo.loadLabel(packages))));
         }
+        if (GmsPush.available(context) && seen.add(GmsPush.PACKAGE)) found.put(GmsPush.distributor(context));
         return found;
     }
 
@@ -65,6 +66,10 @@ final class Push {
             unregister(context, instance);
             r = new Registration(instance, UUID.randomUUID().toString(), distributor, false);
             save(context, r);
+        }
+        if (distributor.equals(GmsPush.PACKAGE)) {
+            GmsPush.register(context, r);
+            return;
         }
         Intent intent = new Intent(REGISTER);
         // What distributors that follow AND_2 read.
@@ -79,7 +84,8 @@ final class Push {
         Registration r = parse(instance, store(context).getString(instance, null));
         if (r == null) return;
         forget(context, r);
-        send(context, r, new Intent(UNREGISTER));
+        // GMS keeps one token for the app, which other registrations may use.
+        if (!r.distributor.equals(GmsPush.PACKAGE)) send(context, r, new Intent(UNREGISTER));
     }
 
     /** Tells r's distributor that its message id arrived. */
@@ -100,6 +106,19 @@ final class Push {
                     .put("instance", r.instance)
                     .put("distributor", r.distributor)
                     .put("active", r.active));
+        }
+        return found;
+    }
+
+    /** The registrations with distributor, sorted by instance. */
+    static synchronized List<Registration> with(Context context, String distributor) {
+        SharedPreferences store = store(context);
+        List<String> instances = new ArrayList<>(store.getAll().keySet());
+        Collections.sort(instances);
+        List<Registration> found = new ArrayList<>();
+        for (String instance : instances) {
+            Registration r = parse(instance, store.getString(instance, null));
+            if (r != null && r.distributor.equals(distributor)) found.add(r);
         }
         return found;
     }

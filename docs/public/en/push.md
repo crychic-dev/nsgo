@@ -57,6 +57,22 @@ go func() {
 - Registering an instance with another distributor ends its registration with the last one.
 - `mobile.UnregisterPush` ends a registration, such as when the user signs out.
 
+## Google Play services
+
+An app with a push gateway of its own on FCM can offer Google Play services or microG (GMS) as one more distributor, for users who install none:
+
+```yaml
+android:
+  push: unifiedpush
+  fcm:
+    sender: 123456789012 # the Firebase project number
+    endpoint: https://push.example.com/fcm/
+```
+
+- `mobile.PushDistributors` then lists `mobile.PushDistributorGMS` on devices that have GMS.
+- An instance registered with it gets the endpoint `<endpoint><token>/<FCM token>`. The gateway sends each message to FCM as a data message with `<token>` in `t` and the message in `m`, and drops the endpoint when FCM no longer knows the FCM token.
+- The runtime asks GMS for the FCM token itself, so the app links no Firebase library and needs no `google-services.json`.
+
 ## Handle events
 
 | Event | What to do |

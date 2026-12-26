@@ -4,10 +4,12 @@ import (
 	"archive/zip"
 	"context"
 	"fmt"
+	"html"
 	"io"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -469,7 +471,7 @@ func writeIOSFrameworkHeaders(root, module, header string) error {
 }
 
 // aarManifest is the library's manifest, which a host's build merges into its own: the runtime starts the app from the native library directory, so native libraries must be extracted, the provider of the files the app hands other apps is named after the host's package, the receiver of scheduled notifications' alarms hears the boot to set them again, and the device's libraries the app uses (androidLibraries) are declared without being required. An app that shows overlays over other apps (androidOverlay), background motion, dataSync, media playback or background refresh declares those services with their permissions, which no other library does, and an app with widgets their receivers (apk.AARWidgets).
-func aarManifest(overlay bool, libraries []string, backgroundMotion, dataSync, mediaPlayback, backgroundRefresh, backgroundProcessing, push bool, widgetReceivers string) string {
+func aarManifest(overlay bool, libraries []string, backgroundMotion, dataSync, mediaPlayback, backgroundRefresh, backgroundProcessing, push bool, fcm apk.FCM, widgetReceivers string) string {
 	perms, services, queries := "", "", ""
 	hasFGS := false
 	hasPostNotifications := false
@@ -547,6 +549,23 @@ func aarManifest(overlay bool, libraries []string, backgroundMotion, dataSync, m
                 <action android:name="` + apk.PushRaiseAction + `" />
             </intent-filter>
         </service>`
+	}
+	if push && fcm.Sender > 0 {
+		perms += `
+    <uses-permission android:name="` + apk.GmsReceivePermission + `" />`
+		queries += `
+        <package android:name="` + apk.GmsPackage + `" />`
+		var actions strings.Builder
+		for _, action := range apk.GmsActions {
+			fmt.Fprintf(&actions, "\n                <action android:name=%q />", action)
+		}
+		services += `
+        <receiver android:name="` + apk.GmsPushReceiver + `" android:exported="true" android:permission="` + apk.GmsSendPermission + `">
+            <intent-filter>` + actions.String() + `
+            </intent-filter>
+        </receiver>
+        <meta-data android:name="` + apk.FCMSenderMeta + `" android:value="` + strconv.FormatInt(fcm.Sender, 10) + `" />
+        <meta-data android:name="` + apk.FCMEndpointMeta + `" android:value="` + html.EscapeString(fcm.Endpoint) + `" />`
 	}
 	if backgroundRefresh || backgroundProcessing || push {
 		var meta strings.Builder
@@ -666,7 +685,7 @@ func writeAndroidAAR(f io.Writer, p *project, runtimeJar []byte, libraries []str
 		name string
 		data []byte
 	}{
-		{"AndroidManifest.xml", []byte(aarManifest(p.androidOverlay(), libraries, p.Android.BackgroundMotion, p.Android.DataSync, p.Android.MediaPlayback, p.Background.Refresh, p.Background.Processing, p.Android.Push != "", widgets.Receivers))},
+		{"AndroidManifest.xml", []byte(aarManifest(p.androidOverlay(), libraries, p.Android.BackgroundMotion, p.Android.DataSync, p.Android.MediaPlayback, p.Background.Refresh, p.Background.Processing, p.Android.Push != "", apk.FCM{Sender: p.Android.FCM.Sender, Endpoint: p.Android.FCM.Endpoint}, widgets.Receivers))},
 		{"classes.jar", classes},
 		{"R.txt", widgets.Symbols},
 		{"jni/" + abi + "/libnsgo.so", app},

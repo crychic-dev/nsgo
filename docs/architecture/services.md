@@ -448,6 +448,7 @@ Two processes of an Android app never share its data: a view that starts while a
 - The job waits for a network and is expedited from Android 12, or regular once the app used its quota of expedited jobs. A run takes the events that wait, and those that come meanwhile go to the next run in the same process. After an error the system keeps the run's events and gives each five times at most.
 - A distributor binds to `PushRaiseService` as it sends a message, which raises the app to the foreground so that it may use the network while the device is idle.
 - `android.push: unifiedpush` declares these and the query that finds distributors, in packages and `-embed` libraries; the runtime tells the process through `NSGO_PUSH`.
+- `android.fcm` adds GMS as a distributor without a Firebase library. `GmsPush` asks GMS for the FCM token through C2DM's `REGISTER`, with a `Messenger` for the answer, and makes the endpoint from `android.fcm.endpoint`, the registration's token and the FCM token. `GmsPushReceiver`, exported behind `com.google.android.c2dm.permission.SEND`, queues the messages whose `t` names a GMS registration, and a new FCM token gives each GMS registration a new endpoint.
 
 `nsgotest.Push` connects a model host (`driver.ConnectPushTest`) that keeps the registrations and whose `DeliverPush` runs the handler on the test's goroutine.
 

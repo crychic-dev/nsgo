@@ -23,6 +23,9 @@ type PushDistributor struct {
 	Name string
 }
 
+// PushDistributorGMS is mobile.PushDistributorGMS.
+const PushDistributorGMS = "com.google.android.gms"
+
 // PushRegistration is mobile.PushRegistration.
 type PushRegistration struct {
 	// Instance is the registration's app-chosen identifier.

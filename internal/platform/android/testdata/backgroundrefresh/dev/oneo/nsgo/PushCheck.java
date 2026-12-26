@@ -8,7 +8,10 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
+import android.os.Message;
+import android.os.Messenger;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -17,11 +20,13 @@ import org.json.JSONObject;
 /** Runs the real Push, PushReceiver and BackgroundRefreshService against stubbed broadcasts, JobScheduler and engines: a registration's life with its distributor, and its events' way to the app. */
 public final class PushCheck {
     private static final String CONNECTOR = "org.unifiedpush.android.connector.", DISTRIBUTOR = "org.unifiedpush.android.distributor.";
+    private static final String C2DM = "com.google.android.c2dm.intent.";
     private static final Context context = new Context();
 
     public static void main(String[] args) throws Exception {
         distributors();
         registration();
+        gms();
         runs();
         System.out.println("ok");
     }
@@ -111,6 +116,85 @@ public final class PushCheck {
         receive("MESSAGE", new Intent(CONNECTOR + "MESSAGE").putExtra("token", fourth).putExtra("message", "text"));
         expect(!JobScheduler.app().getPendingJob(BackgroundRefreshService.PUSH_JOB_ID).isExpedited(), "Android 11 has no expedited jobs");
         Build.VERSION.SDK_INT = 34;
+    }
+
+    private static void gms() throws Exception {
+        // Without android.fcm, GMS is no distributor.
+        PackageManager.services.add(GmsPush.PACKAGE);
+        PackageManager.labels.put(GmsPush.PACKAGE, "microG Services");
+        expect(!distributorList().contains(GmsPush.PACKAGE), "GMS offered without android.fcm: " + distributorList());
+        Bundle meta = new Bundle();
+        meta.putString("dev.oneo.nsgo.push.fcm_sender", "431467647666");
+        meta.putString("dev.oneo.nsgo.push.fcm_endpoint", "https://push.example/fcm/");
+        PackageManager.applicationMetaData = meta;
+        expect(distributorList().contains("{\"id\":\"com.google.android.gms\",\"name\":\"microG Services\"}"), "GMS not offered: " + distributorList());
+
+        events().clear();
+        int broadcasts = Context.sent.size();
+        register(GmsPush.PACKAGE, "bob");
+        Intent asked = Context.services.get(Context.services.size() - 1);
+        expect(asked.getAction().equals(C2DM + "REGISTER") && asked.getPackage().equals(GmsPush.PACKAGE) && asked.getStringExtra("sender").equals("431467647666") && asked.extras.get("app") != null, "REGISTER carries " + asked.extras);
+        expect(Context.sent.size() == broadcasts, "registering with GMS broadcast to a distributor");
+        String token = Push.with(context, GmsPush.PACKAGE).get(0).token;
+        answer(asked, new Intent().putExtra("registration_id", "dev:APA91b"));
+        expect(events().size() == 1 && event(0, "kind").equals("registered") && event(0, "instance").equals("bob") && event(0, "endpoint").equals("https://push.example/fcm/" + token + "/dev%3AAPA91b"), "endpoint event " + events());
+        Handler.drain();
+        expect(events().size() == 1, "the timeout after an answer reached the app");
+
+        // A message that carries the token reaches the app, and others are dropped.
+        gmsReceive(new Intent(C2DM + "RECEIVE").putExtra("t", token).putExtra("m", "{\"n\":1}"));
+        expect(events().size() == 2 && event(1, "kind").equals("message") && new String(events().get(1).getIntent().getByteArrayExtra("message"), StandardCharsets.UTF_8).equals("{\"n\":1}"), "message event " + events());
+        gmsReceive(new Intent(C2DM + "RECEIVE").putExtra("t", "guessed").putExtra("m", "x"));
+        gmsReceive(new Intent(C2DM + "RECEIVE").putExtra("m", "x"));
+        gmsReceive(new Intent(C2DM + "RECEIVE").putExtra("t", token).putExtra("message_type", "deleted_messages"));
+        String unified = Push.with(context, "io.heckel.ntfy").get(0).token;
+        gmsReceive(new Intent(C2DM + "RECEIVE").putExtra("t", unified).putExtra("m", "x"));
+        expect(events().size() == 2, "a message without a GMS registration's token reached the app: " + events());
+
+        // A new FCM token gives the registration a new endpoint.
+        gmsReceive(new Intent(C2DM + "REGISTRATION").putExtra("registration_id", "next"));
+        expect(events().size() == 3 && event(2, "kind").equals("registered") && event(2, "endpoint").equals("https://push.example/fcm/" + token + "/next"), "refreshed event " + events());
+
+        // Ending the registration asks nothing of GMS, which keeps the app's one token.
+        int started = Context.services.size();
+        broadcasts = Context.sent.size();
+        command(new NsgoEngine(context), "{\"op\":\"push_unregister\",\"instance\":\"bob\"}");
+        expect(Context.services.size() == started && Context.sent.size() == broadcasts && Push.with(context, GmsPush.PACKAGE).isEmpty(), "unregistering reached GMS");
+
+        // GMS that does not answer fails the registration for want of a network, one that refuses for its reason, and the next request takes a new token.
+        events().clear();
+        register(GmsPush.PACKAGE, "bob");
+        String silent = Push.with(context, GmsPush.PACKAGE).get(0).token;
+        Handler.drain();
+        expect(events().size() == 1 && event(0, "kind").equals("failed") && event(0, "reason").equals("NETWORK") && Push.find(context, silent) == null, "timeout event " + events());
+        register(GmsPush.PACKAGE, "bob");
+        expect(!Push.with(context, GmsPush.PACKAGE).get(0).token.equals(silent), "a refused token was used again");
+        answer(Context.services.get(Context.services.size() - 1), new Intent().putExtra("error", "SERVICE_NOT_AVAILABLE"));
+        register(GmsPush.PACKAGE, "bob");
+        answer(Context.services.get(Context.services.size() - 1), new Intent().putExtra("error", "AUTHENTICATION_FAILED"));
+        Context.failServices = true;
+        register(GmsPush.PACKAGE, "bob");
+        Context.failServices = false;
+        Handler.drain();
+        expect(events().size() == 4 && event(1, "reason").equals("NETWORK") && event(2, "reason").equals("INTERNAL_ERROR") && event(3, "reason").equals("INTERNAL_ERROR"), "failure events " + events());
+        PackageManager.applicationMetaData = null;
+        events().clear();
+    }
+
+    private static String distributorList() throws Exception {
+        NsgoEngine owner = new NsgoEngine(context);
+        command(owner, "{\"op\":\"push_distributors\",\"seq\":1}");
+        return new JSONObject(owner.written.get(0)).optString("distributors");
+    }
+
+    private static void answer(Intent asked, Intent reply) {
+        Message message = new Message();
+        message.obj = reply;
+        ((Messenger) asked.extras.get("google.messenger")).send(message);
+    }
+
+    private static void gmsReceive(Intent intent) {
+        new GmsPushReceiver().onReceive(context, intent);
     }
 
     private static void runs() throws Exception {
@@ -205,7 +289,11 @@ public final class PushCheck {
     }
 
     private static void register(String distributor) {
-        command(new NsgoEngine(context), "{\"op\":\"push_register\",\"distributor\":\"" + distributor + "\",\"instance\":\"alice\",\"description\":\"Alice\"}");
+        register(distributor, "alice");
+    }
+
+    private static void register(String distributor, String instance) {
+        command(new NsgoEngine(context), "{\"op\":\"push_register\",\"distributor\":\"" + distributor + "\",\"instance\":\"" + instance + "\",\"description\":\"Alice\"}");
     }
 
     private static void receive(String action, Intent intent) {

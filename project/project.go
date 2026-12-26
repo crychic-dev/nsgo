@@ -783,12 +783,29 @@ type AndroidConfig struct {
 	// PlayGames configures Google Play Games Services on Android.
 	PlayGames AndroidPlayGamesConfig    `yaml:"play_games"`
 	Channels  map[string]AndroidChannel `yaml:"channels"`
+	// FCM has Google Play services or microG (GMS) take push messages as one
+	// more distributor (mobile.PushDistributorGMS), through FCM and the app's
+	// push gateway.
+	FCM AndroidFCMConfig `yaml:"fcm"`
 }
 
 // AllowsBackup reports whether the app's data may leave the device in backups and device transfers (true when allow_backup is omitted).
 func (a AndroidConfig) AllowsBackup() bool { return a.AllowBackup == nil || *a.AllowBackup }
 
 // AndroidPlayGamesConfig is nsgo.yaml's android.play_games section.
+// AndroidFCMConfig configures GMS as a push distributor on Android.
+type AndroidFCMConfig struct {
+	// Sender is the Firebase project number GMS registers the app with.
+	Sender int64 `yaml:"sender"`
+	// Endpoint is the https URL of the app's push gateway, ending in a slash,
+	// to which the runtime adds a registration's token and the device's FCM
+	// token to make the registration's endpoint.
+	Endpoint string `yaml:"endpoint"`
+}
+
+// Enabled reports whether android.fcm is set.
+func (c AndroidFCMConfig) Enabled() bool { return c.Sender != 0 || c.Endpoint != "" }
+
 type AndroidPlayGamesConfig struct {
 	// ServerClientID is the OAuth 2.0 web application client ID passed to
 	// GamesSignInClient.requestServerSideAccess by gameservices.IdentityProof.

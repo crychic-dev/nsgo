@@ -85,6 +85,8 @@ type Manifest struct {
 	BackgroundProcessing bool
 	// UnifiedPush declares what push messages come through (mobile.OnPush): the runtime's PushReceiver and PushRaiseService, which UnifiedPush distributors reach, its BackgroundRefreshService, whose jobs run the handler, and the query that finds the distributors.
 	UnifiedPush bool
+	// FCM, with UnifiedPush, declares what Google Play services or microG (GMS) reach as a distributor: the runtime's GmsPushReceiver, the permission GMS delivers to, the query that finds GMS and the meta-data GmsPush registers with.
+	FCM FCM
 	// Location declares the runtime's LocationService, the location foreground service a background location stream runs in (core.LocationOptions.Background), for an app whose Permissions name FOREGROUND_SERVICE_LOCATION; an app without it declares no such service, which Google Play would ask it to justify.
 	Location bool
 	// Libraries are the shared libraries of the device the app uses where it has them, by name, as uses-library elements that do not require them.
@@ -260,6 +262,26 @@ const (
 	PushRaiseAction    = "org.unifiedpush.android.connector.RAISE_TO_FOREGROUND"
 	OverlaySubtype     = "Keeps a window the user opened over other apps showing"
 )
+
+// FCM is the Firebase project number GMS registers the app with and the prefix of its endpoints, on the app's push gateway (Manifest.FCM).
+type FCM struct {
+	Sender   int64
+	Endpoint string
+}
+
+const (
+	// GmsPushReceiver hears GMS, which delivers to it with GmsSendPermission, and GmsPackage is what the query finds.
+	GmsPushReceiver      = "dev.oneo.nsgo.GmsPushReceiver"
+	GmsPackage           = "com.google.android.gms"
+	GmsSendPermission    = "com.google.android.c2dm.permission.SEND"
+	GmsReceivePermission = "com.google.android.c2dm.permission.RECEIVE"
+	// FCMSenderMeta and FCMEndpointMeta are the application meta-data GmsPush reads.
+	FCMSenderMeta   = "dev.oneo.nsgo.push.fcm_sender"
+	FCMEndpointMeta = "dev.oneo.nsgo.push.fcm_endpoint"
+)
+
+// GmsActions are what GMS sends GmsPushReceiver: messages and new tokens.
+var GmsActions = []string{"com.google.android.c2dm.intent.RECEIVE", "com.google.android.c2dm.intent.REGISTRATION"}
 
 // PushActions are what UnifiedPush distributors send PushReceiver.
 var PushActions = []string{
@@ -522,6 +544,10 @@ func appManifest(template []byte, m Manifest) (*node, error) {
 	if m.BackgroundRefresh || m.BackgroundProcessing {
 		perms = append(slices.Clip(perms), BootCompletedPermission)
 	}
+	gms := m.UnifiedPush && m.FCM.Sender > 0
+	if gms {
+		perms = append(slices.Clip(perms), GmsReceivePermission)
+	}
 	for _, perm := range perms {
 		if err := validPermission(perm); err != nil {
 			return nil, err
@@ -567,6 +593,24 @@ func appManifest(template []byte, m Manifest) (*node, error) {
 			// Distributors are other apps.
 			setAttr(component, androidNS, "exported", "true")
 			app.kids = append(app.kids, component)
+		}
+	}
+	if gms {
+		queries := child(root, "queries")
+		pkg := &node{name: xml.Name{Local: "package"}}
+		setAttr(pkg, androidNS, "name", GmsPackage)
+		queries.kids = append(queries.kids, pkg)
+		receiver := &node{name: xml.Name{Local: "receiver"}, kids: []*node{withActions("intent-filter", GmsActions...)}}
+		setAttr(receiver, androidNS, "name", GmsPushReceiver)
+		// GMS is another app, which alone holds the permission.
+		setAttr(receiver, androidNS, "exported", "true")
+		setAttr(receiver, androidNS, "permission", GmsSendPermission)
+		app.kids = append(app.kids, receiver)
+		for _, meta := range [][2]string{{FCMSenderMeta, strconv.FormatInt(m.FCM.Sender, 10)}, {FCMEndpointMeta, m.FCM.Endpoint}} {
+			n := &node{name: xml.Name{Local: "meta-data"}}
+			setAttr(n, androidNS, "name", meta[0])
+			setAttr(n, androidNS, "value", meta[1])
+			app.kids = append(app.kids, n)
 		}
 	}
 	if m.BackgroundRefresh || m.BackgroundProcessing || m.UnifiedPush {

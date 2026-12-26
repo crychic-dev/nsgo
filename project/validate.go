@@ -2116,6 +2116,17 @@ func (c *Config) validateAndroid() error {
 	if a.Push != "" && a.Push != AndroidPushUnifiedPush {
 		return fmt.Errorf("android.push: %q is not %s", a.Push, AndroidPushUnifiedPush)
 	}
+	if f := a.FCM; f.Enabled() {
+		if a.Push != AndroidPushUnifiedPush {
+			return fmt.Errorf("android.fcm: needs android.push: %s", AndroidPushUnifiedPush)
+		}
+		if f.Sender <= 0 {
+			return fmt.Errorf("android.fcm.sender: must be the Firebase project number, not %d", f.Sender)
+		}
+		if u, err := url.Parse(f.Endpoint); err != nil || u.Scheme != "https" || u.Host == "" || !strings.HasSuffix(u.Path, "/") || u.RawQuery != "" || u.Fragment != "" {
+			return fmt.Errorf("android.fcm.endpoint: %q is not an https URL ending in /", f.Endpoint)
+		}
+	}
 	return nil
 }
 
