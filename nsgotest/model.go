@@ -1199,12 +1199,7 @@ func (a *App) apply(b *driver.MountBatch) {
 			}
 			answer(driver.Event{Kind: driver.EventNotification, Count: it.Count, Finished: shown})
 		case driver.ItemCloseNotification:
-			if it.Value == "" {
-				a.Notifications, a.PendingNotifications = nil, nil
-			} else {
-				a.Notifications = slices.DeleteFunc(a.Notifications, func(o core.Notification) bool { return o.ID == it.Value })
-				a.PendingNotifications = slices.DeleteFunc(a.PendingNotifications, func(o core.Notification) bool { return o.ID == it.Value })
-			}
+			a.closeNotification(it.Value)
 		case driver.ItemOrientation:
 			a.Orientation = core.Orientation(it.Count)
 		case driver.ItemBadge:

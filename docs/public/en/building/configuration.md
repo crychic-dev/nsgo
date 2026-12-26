@@ -180,6 +180,7 @@ build:
 # android: { background_downloads: true }  # dataSync foreground service for cx.Download
 # android: { data_sync: true }  # generic dataSync foreground service for mobile.StartDataSync
 # android: { media_playback: true }  # mediaPlayback foreground service for cx.SetNowPlaying and background playback
+# android: { push: unifiedpush }  # messages from the app's server through the UnifiedPush distributor the user installs, such as ntfy, for mobile.OnPush (push.md)
 # android: { background_motion: true }  # explicit finite motion shortService; streams also need a notification title
 # android: { loopback_cleartext: true }  # allow plain HTTP to loopback in the APK and App Bundle
 # android: { allow_backup: false }  # keep the app's data out of Android's backups and device-to-device transfers (android:allowBackup="false" and data extraction rules)

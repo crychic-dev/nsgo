@@ -1,0 +1,201 @@
+package dev.oneo.nsgo;
+
+import android.app.job.JobInfo;
+import android.app.job.JobParameters;
+import android.app.job.JobScheduler;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.os.Build;
+import android.os.Handler;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import org.json.JSONObject;
+
+/** Runs the real Push, PushReceiver and BackgroundRefreshService against stubbed broadcasts, JobScheduler and engines: a registration's life with its distributor, and its events' way to the app. */
+public final class PushCheck {
+    private static final String CONNECTOR = "org.unifiedpush.android.connector.", DISTRIBUTOR = "org.unifiedpush.android.distributor.";
+    private static final Context context = new Context();
+
+    public static void main(String[] args) throws Exception {
+        distributors();
+        registration();
+        runs();
+        System.out.println("ok");
+    }
+
+    private static void distributors() throws Exception {
+        PackageManager.receivers.add(new ResolveInfo("io.heckel.ntfy", "ntfy", true));
+        PackageManager.receivers.add(new ResolveInfo("io.heckel.ntfy", "ntfy", true));
+        PackageManager.receivers.add(new ResolveInfo("private.app", "Private", false));
+        NsgoEngine owner = new NsgoEngine(context);
+        command(owner, "{\"op\":\"push_distributors\",\"seq\":4}");
+        JSONObject answer = new JSONObject(owner.written.get(0));
+        expect(answer.optLong("seq") == 4 && answer.optString("distributors").equals("[{\"id\":\"io.heckel.ntfy\",\"name\":\"ntfy\"}]"), "distributors answered " + answer);
+        command(owner, "{\"op\":\"close_notification\",\"id\":\"room:1\"}");
+        expect(Notifications.closed.equals(List.of("room:1")), "closed " + Notifications.closed);
+    }
+
+    private static void registration() {
+        register("io.heckel.ntfy");
+        Intent first = last(DISTRIBUTOR + "REGISTER", "io.heckel.ntfy");
+        String token = first.getStringExtra("token");
+        expect(token.length() == 36 && first.extras.get("pi") != null && first.getStringExtra("application").equals("dev.oneo.nsgo.test") && first.getStringExtra("message").equals("Alice"), "REGISTER carries " + first.extras);
+        expect(Context.identified.get(Context.identified.size() - 1), "Android 14's REGISTER does not share the app's identity");
+        Build.VERSION.SDK_INT = 33;
+        register("io.heckel.ntfy");
+        expect(last(DISTRIBUTOR + "REGISTER", "io.heckel.ntfy").getStringExtra("token").equals(token), "registering again changed the token");
+        expect(!Context.identified.get(Context.identified.size() - 1), "Android 13 has no identity to share");
+        Build.VERSION.SDK_INT = 34;
+
+        // What does not carry the token is dropped, and never acknowledged.
+        int sent = Context.sent.size();
+        receive("MESSAGE", new Intent(CONNECTOR + "MESSAGE").putExtra("token", "guessed").putExtra("id", "1").putExtra("bytesMessage", new byte[1]));
+        receive("MESSAGE", new Intent(CONNECTOR + "MESSAGE").putExtra("bytesMessage", new byte[1]));
+        expect(Context.sent.size() == sent && events().isEmpty(), "a message without the token reached the app");
+
+        receive("NEW_ENDPOINT", new Intent(CONNECTOR + "NEW_ENDPOINT").putExtra("token", token).putExtra("id", "7").putExtra("endpoint", "https://ntfy.sh/up1"));
+        Intent ack = last(DISTRIBUTOR + "MESSAGE_ACK", "io.heckel.ntfy");
+        expect(ack.getStringExtra("id").equals("7") && ack.getStringExtra("token").equals(token), "acknowledged with " + ack.extras);
+        expect(events().size() == 1 && event(0, "kind").equals("registered") && event(0, "instance").equals("alice") && event(0, "endpoint").equals("https://ntfy.sh/up1"), "endpoint event " + events());
+        JobInfo job = scheduler().getPendingJob(BackgroundRefreshService.PUSH_JOB_ID);
+        expect(job.isExpedited() && job.getNetworkType() == JobInfo.NETWORK_TYPE_ANY, "a push event's job is not expedited");
+
+        // Out of quota for expedited jobs, a regular one takes the event.
+        JobScheduler.outOfQuota = true;
+        receive("MESSAGE", new Intent(CONNECTOR + "MESSAGE").putExtra("token", token).putExtra("id", "8").putExtra("bytesMessage", new byte[1]));
+        JobScheduler.outOfQuota = false;
+        expect(events().size() == 2 && !scheduler().getPendingJob(BackgroundRefreshService.PUSH_JOB_ID).isExpedited(), "a message out of quota was dropped");
+        expect(last(DISTRIBUTOR + "MESSAGE_ACK", "io.heckel.ntfy").getStringExtra("id").equals("8"), "a queued message was not acknowledged");
+        // What the system does not take stays unacknowledged.
+        int acknowledged = Context.sent.size();
+        JobScheduler.refuseWork = true;
+        receive("MESSAGE", new Intent(CONNECTOR + "MESSAGE").putExtra("token", token).putExtra("id", "9").putExtra("bytesMessage", new byte[1]));
+        JobScheduler.refuseWork = false;
+        expect(events().size() == 2 && Context.sent.size() == acknowledged, "a refused message was acknowledged");
+        events().remove(1);
+
+        // A failure that comes after the endpoint is an earlier request's.
+        receive("REGISTRATION_FAILED", new Intent(CONNECTOR + "REGISTRATION_FAILED").putExtra("token", token).putExtra("reason", "NETWORK"));
+        expect(events().size() == 1, "a late failure reached the app");
+
+        // Another distributor takes the instance over.
+        register("org.sunup");
+        String second = last(DISTRIBUTOR + "REGISTER", "org.sunup").getStringExtra("token");
+        Intent ended = Context.sent.get(Context.sent.size() - 2);
+        expect(ended.getAction().equals(DISTRIBUTOR + "UNREGISTER") && ended.getPackage().equals("io.heckel.ntfy") && ended.getStringExtra("token").equals(token) && !second.equals(token), "the last distributor kept its registration");
+        receive("REGISTRATION_FAILED", new Intent(CONNECTOR + "REGISTRATION_FAILED").putExtra("token", second).putExtra("reason", "ACTION_REQUIRED"));
+        expect(event(1, "kind").equals("failed") && event(1, "reason").equals("ACTION_REQUIRED"), "failure event " + events());
+        register("org.sunup");
+        String third = last(DISTRIBUTOR + "REGISTER", "org.sunup").getStringExtra("token");
+        expect(!third.equals(second), "a refused token was used again");
+        receive("UNREGISTERED", new Intent(CONNECTOR + "UNREGISTERED").putExtra("token", third));
+        expect(event(2, "kind").equals("unregistered") && Push.find(context, third) == null, "unregistered event " + events());
+
+        command(new NsgoEngine(context), "{\"op\":\"push_unregister\",\"instance\":\"alice\"}");
+        expect(!Context.sent.get(Context.sent.size() - 1).getAction().equals(DISTRIBUTOR + "UNREGISTER"), "an ended registration was ended again");
+        Build.VERSION.SDK_INT = 30;
+        register("io.heckel.ntfy");
+        String fourth = last(DISTRIBUTOR + "REGISTER", "io.heckel.ntfy").getStringExtra("token");
+        events().clear();
+        receive("MESSAGE", new Intent(CONNECTOR + "MESSAGE").putExtra("token", fourth).putExtra("message", "text"));
+        expect(!JobScheduler.app().getPendingJob(BackgroundRefreshService.PUSH_JOB_ID).isExpedited(), "Android 11 has no expedited jobs");
+        Build.VERSION.SDK_INT = 34;
+    }
+
+    private static void runs() throws Exception {
+        // The events that wait go to one run, in an engine started for them, and those that come during it to the next in the same engine.
+        BackgroundRefreshService service = new BackgroundRefreshService();
+        JobParameters job = new JobParameters(BackgroundRefreshService.PUSH_JOB_ID);
+        job.waiting.add(message("one"));
+        job.waiting.add(message("two"));
+        expect(service.onStartJob(job), "the push job did not start");
+        NsgoEngine engine = NsgoEngine.running();
+        JSONObject run = new JSONObject(engine.written.get(0));
+        expect(run.optString("kind").equals("push") && run.optString("events").contains("\"message\":\"b25l\"") && run.optString("events").contains("\"message\":\"dHdv\""), "the run carries " + run);
+        job.waiting.add(message("three"));
+        done(engine, 0, true);
+        expect(engine.isAlive() && engine.written.size() == 2 && engine.written.get(1).contains("dGhyZWU="), "the event that came meanwhile: " + engine.written);
+        expect(job.running.size() == 1, "the finished events were not completed");
+        done(engine, 1, true);
+        expect(!engine.isAlive() && job.running.isEmpty() && service.finished.isEmpty(), "the job ended by jobFinished, which loses events: " + service.finished);
+
+        // A failed run's events stay with the job, which the system runs again, a few times.
+        service = new BackgroundRefreshService();
+        job = new JobParameters(BackgroundRefreshService.PUSH_JOB_ID);
+        job.waiting.add(message("again"));
+        for (int delivery = 1; delivery <= 5; delivery++) {
+            service.onStartJob(job);
+            done(NsgoEngine.running(), 0, false);
+            expect(service.finished.size() == delivery && service.finished.get(delivery - 1) && job.running.size() == 1, "delivery " + delivery + " ended with " + service.finished);
+            job.waiting.add(job.running.remove(0));
+        }
+        int started = NsgoEngine.started;
+        service.onStartJob(job);
+        expect(NsgoEngine.started == started && job.running.isEmpty(), "an event the app keeps failing on was delivered again");
+
+        // The system's stop asks for the job again, and what it took back is not completed.
+        service = new BackgroundRefreshService();
+        job = new JobParameters(BackgroundRefreshService.PUSH_JOB_ID);
+        job.waiting.add(message("stopped"));
+        service.onStartJob(job);
+        engine = NsgoEngine.running();
+        job.stopped = true;
+        expect(service.onStopJob(new JobParameters(BackgroundRefreshService.PUSH_JOB_ID)), "a stopped push job is not run again");
+        done(engine, 0, true);
+        expect(!engine.isAlive() && service.finished.isEmpty() && job.running.size() == 1, "a stopped job was finished");
+
+        // An engine that cannot take the run leaves the events for a later job.
+        NsgoEngine.refuseWrites = true;
+        service = new BackgroundRefreshService();
+        job = new JobParameters(BackgroundRefreshService.PUSH_JOB_ID);
+        job.waiting.add(message("unheard"));
+        expect(service.onStartJob(job), "returning false drops the job's events");
+        Handler.drain();
+        NsgoEngine.refuseWrites = false;
+        expect(service.finished.equals(List.of(true)) && NsgoEngine.running() == null, "an unheard run ended with " + service.finished);
+    }
+
+    private static android.app.job.JobWorkItem message(String text) {
+        return new android.app.job.JobWorkItem(new Intent().putExtra("kind", "message").putExtra("instance", "alice").putExtra("message", text.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    private static void register(String distributor) {
+        command(new NsgoEngine(context), "{\"op\":\"push_register\",\"distributor\":\"" + distributor + "\",\"instance\":\"alice\",\"description\":\"Alice\"}");
+    }
+
+    private static void receive(String action, Intent intent) {
+        expect(intent.getAction().equals(CONNECTOR + action), action);
+        new PushReceiver().onReceive(context, intent);
+    }
+
+    private static Intent last(String action, String distributor) {
+        Intent intent = Context.sent.get(Context.sent.size() - 1);
+        expect(intent.getAction().equals(action) && intent.getPackage().equals(distributor), "sent " + intent.getAction() + " to " + intent.getPackage());
+        return intent;
+    }
+
+    private static JobScheduler scheduler() { return new JobScheduler().forNamespace(BackgroundRefreshService.NAMESPACE); }
+
+    private static List<android.app.job.JobWorkItem> events() {
+        return scheduler().work.computeIfAbsent(BackgroundRefreshService.PUSH_JOB_ID, k -> new ArrayList<>());
+    }
+
+    private static String event(int i, String key) { return events().get(i).getIntent().getStringExtra(key); }
+
+    private static void done(NsgoEngine engine, int written, boolean ok) throws Exception {
+        long run = new JSONObject(engine.written.get(written)).optLong("run");
+        command(engine, "{\"op\":\"done\",\"run\":" + run + ",\"ok\":" + ok + "}");
+        Handler.drain();
+    }
+
+    private static void command(NsgoEngine owner, String json) {
+        BackgroundRefreshService.message(context, owner, json.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static void expect(boolean ok, String what) {
+        if (!ok) throw new AssertionError(what);
+    }
+}

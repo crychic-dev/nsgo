@@ -793,6 +793,57 @@ func TestEncodeManifestBackgroundRefresh(t *testing.T) {
 	}
 }
 
+func TestEncodeManifestUnifiedPush(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		data, err := EncodeManifest(androidruntime.Manifest, Manifest{Package: "dev.oneo.nsgo.test", UnifiedPush: enabled})
+		if err != nil {
+			t.Fatal(err)
+		}
+		root := decodeXML(t, data).root
+		finds := false
+		for _, kid := range root.child(t, "queries").kids {
+			if kid.name == "intent" && kid.child(t, "action").string(t, "name") == PushRegisterAction {
+				finds = true
+			}
+		}
+		parts := map[string]*xmlNode{}
+		for _, kid := range root.child(t, "application").kids {
+			if kid.name == "receiver" || kid.name == "service" {
+				parts[kid.string(t, "name")] = kid
+			}
+		}
+		receiver, raise, job := parts[PushReceiver], parts[PushRaiseService], parts[BackgroundRefreshService]
+		if finds != enabled || (receiver != nil) != enabled || (raise != nil) != enabled || (job != nil) != enabled {
+			t.Fatalf("push %v: the manifest finds distributors: %v, declares the receiver: %v, the raise service: %v, the job: %v", enabled, finds, receiver != nil, raise != nil, job != nil)
+		}
+		if !enabled {
+			continue
+		}
+		if receiver.value(t, "exported") == 0 || raise.value(t, "exported") == 0 {
+			t.Error("distributors, which are other apps, cannot reach the receiver or the raise service")
+		}
+		if job.value(t, "exported") != 0 || job.string(t, "permission") != "android.permission.BIND_JOB_SERVICE" {
+			t.Errorf("BackgroundRefreshService exported %d, permission %q", job.value(t, "exported"), job.string(t, "permission"))
+		}
+		got, want := "", ""
+		for _, action := range receiver.child(t, "intent-filter").kids {
+			got += action.string(t, "name") + "\n"
+		}
+		for _, name := range PushActions {
+			want += name + "\n"
+		}
+		if got != want {
+			t.Errorf("PushReceiver hears\n%swant\n%s", got, want)
+		}
+		if got := raise.child(t, "intent-filter").child(t, "action").string(t, "name"); got != PushRaiseAction {
+			t.Errorf("PushRaiseService is found by %q", got)
+		}
+		if meta := job.child(t, "meta-data"); meta.string(t, "name") != "dev.oneo.nsgo.background.push" || meta.string(t, "value") != "true" {
+			t.Errorf("the job's meta-data is %q = %q", meta.string(t, "name"), meta.string(t, "value"))
+		}
+	}
+}
+
 func TestEncodeManifestBackgroundDownloads(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		m := Manifest{Package: "dev.oneo.nsgo.test", BackgroundDownloads: enabled}

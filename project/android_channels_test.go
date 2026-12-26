@@ -111,6 +111,9 @@ func TestAndroidPackagingSettingsValidation(t *testing.T) {
 	if cfg.Android.MinSDK != 30 || cfg.Android.ScreenOrientation != "sensorLandscape" {
 		t.Fatalf("android = %+v", cfg.Android)
 	}
+	if cfg, err := load(t, "name: App\nandroid:\n  push: unifiedpush\n"); err != nil || cfg.Android.Push != AndroidPushUnifiedPush {
+		t.Errorf("push: unifiedpush loaded %+v: %v", cfg, err)
+	}
 	for _, orientation := range AndroidScreenOrientations {
 		if _, err := load(t, "name: App\nandroid:\n  screen_orientation: "+orientation+"\n"); err != nil {
 			t.Errorf("screen_orientation %s: %v", orientation, err)
@@ -121,6 +124,7 @@ func TestAndroidPackagingSettingsValidation(t *testing.T) {
 		{"min_sdk above the default target", "name: App\nandroid:\n  min_sdk: 37\n", "set android.target_sdk to 37"},
 		{"min_sdk above target_sdk", "name: App\nandroid:\n  min_sdk: 35\n  target_sdk: 34\n", "exceeds target_sdk 34"},
 		{"negative target_sdk", "name: App\nandroid:\n  target_sdk: -1\n", "android.target_sdk: must be positive"},
+		{"unknown push", "name: App\nandroid:\n  push: fcm\n", `android.push: "fcm" is not unifiedpush`},
 		{"unknown orientation", "name: App\nandroid:\n  screen_orientation: Landscape\n", `android.screen_orientation: "Landscape" is not one of`},
 		{"channel lowers min_sdk", "name: App\nandroid:\n  min_sdk: 30\n  channels:\n    xiaomi:\n      min_sdk: 29\n", "below android.min_sdk 30"},
 		{"channel target below min_sdk", "name: App\nandroid:\n  min_sdk: 33\n  channels:\n    xiaomi:\n      target_sdk: 32\n", "min_sdk 33 exceeds target_sdk 32"},

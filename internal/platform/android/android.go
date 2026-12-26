@@ -635,6 +635,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			driver.ConnectCamera(nil)
 			if s.background != nil {
 				driver.ConnectBackgroundRefresh(nil)
+				driver.ConnectPush(nil)
 				s.background.close()
 			}
 			if s.shortcuts != nil {
@@ -3738,11 +3739,12 @@ func (s *surface) supportsCompressedCanvas(format driver.CompressedFormat) bool 
 	return supportsCompressedCanvasFormat(format, s.compressedETC2.Load(), s.compressedASTC.Load())
 }
 
-// connectBackgroundRefresh connects the refresh and/or processing hosts where the runtime says the manifest declares them.
+// connectBackgroundRefresh connects the refresh, processing and push hosts where the runtime says the manifest declares them.
 func (s *surface) connectBackgroundRefresh() {
 	wantRefresh := os.Getenv(backgroundRefreshEnv) == "1"
 	wantProcessing := os.Getenv(backgroundProcessingEnv) == "1"
-	if !wantRefresh && !wantProcessing {
+	wantPush := os.Getenv(pushEnv) == "1"
+	if !wantRefresh && !wantProcessing && !wantPush {
 		return
 	}
 	// A runtime that sets NSGO_BACKGROUND_REFRESH or NSGO_BACKGROUND_PROCESSING reads msgExtended; a headless run started by BackgroundRefreshService sends msgBackgroundRefresh without a surface's msgEnvironment or msgEngineHandshake.
@@ -3773,6 +3775,9 @@ func (s *surface) connectBackgroundRefresh() {
 	}
 	if wantProcessing {
 		driver.ConnectBackgroundProcessing(s.background.processingHost())
+	}
+	if wantPush {
+		driver.ConnectPush(s.background.pushHost())
 	}
 }
 

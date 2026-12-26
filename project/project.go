@@ -769,9 +769,11 @@ type AndroidConfig struct {
 	// DataSync declares the runtime's generic dataSync foreground service (mobile.StartDataSync) and its permissions.
 	DataSync bool `yaml:"data_sync"`
 	// MediaPlayback declares the runtime's mediaPlayback foreground service (MediaPlaybackService) for Now Playing and background media playback.
-	MediaPlayback        bool `yaml:"media_playback"`
-	LoopbackCleartext    bool `yaml:"loopback_cleartext"`
-	UsesCleartextTraffic bool `yaml:"uses_cleartext_traffic"`
+	MediaPlayback bool `yaml:"media_playback"`
+	// Push names what brings the app its push messages (mobile.OnPush): unifiedpush, for a distributor app the user installs, or empty for none.
+	Push                 string `yaml:"push"`
+	LoopbackCleartext    bool   `yaml:"loopback_cleartext"`
+	UsesCleartextTraffic bool   `yaml:"uses_cleartext_traffic"`
 	// AllowBackup set to false keeps the app's data out of Android's backups and device transfers (true when omitted, as Android has it).
 	AllowBackup *bool `yaml:"allow_backup"`
 	// PlayIntegrityProject is the Google Cloud project number used by

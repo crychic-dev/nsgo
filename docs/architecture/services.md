@@ -4,7 +4,7 @@ Services are what the platform does for the app outside its views: alerts, the c
 
 Audio playback is the `audio` package, whose engine part `core` carries as a service through the batch ([audio playback](audio.md)). macOS, iOS, Windows, Linux and the web play it so far; elsewhere an app plays sound only through a `Video`.
 
-Remote push is designed separately in [Remote push](remote-push.md); it is not implemented by the local notification service described below.
+Remote push through APNs and FCM is designed separately in [Remote push](remote-push.md); neither the local notification service described below nor Android's [push messages](#push-messages) through UnifiedPush implements it.
 
 Location and motion are scoped fixes and bounded streams on Apple and Android, under the system's [permissions](#permissions); [location and motion](location-motion.md) defines caching, units, lifecycle, background declarations and unavailable targets.
 
@@ -438,6 +438,18 @@ Actions show as buttons where `Env.CanNotificationActions` says so: Apple's noti
 | Others | None: Windows, Linux, the web, HarmonyOS, mini programs and the terminal have no scheduler that starts the app, and keep `Env.CanBackgroundRefresh` and `Env.CanBackgroundProcessing` false | — | — |
 
 Two processes of an Android app never share its data: a view that starts while a run's process without a view runs takes that engine over (`BackgroundRefreshService.adopt`) when it launches the app as the service does, sending the environment and `START` the process has waited for, after which the run's end no longer ends it; a view with a launch of its own (flags, params, storage directory, a test or development host) ends that process first (`endHeadless`), its run retried. `nsgotest.BackgroundRefresh` and `nsgotest.BackgroundProcessing` connect model hosts (`driver.ConnectBackgroundRefreshTest`, `driver.ConnectBackgroundProcessingTest`) whose schedules `BackgroundRefreshInterval` and `BackgroundProcessingRequest` read, whose `RunBackgroundRefresh` and `RunBackgroundProcessing` run the handlers on the test's goroutine, and whose notifications the model shows as `ShowNotification`'s. Extended real-device acceptance checks are tracked in [#5543](https://github.com/nsgo-dev/nsgo/issues/5543).
+
+## Push messages
+
+`mobile.OnPush` sets the handler for messages from the app's server, which Android receives through a [UnifiedPush](https://unifiedpush.org/developers/spec/android/) distributor the user installs. Like a background refresh's it is process-wide, set in `main`, and runs outside the engine, one run at a time (`driver.RunPush`); its `PushRun` is a `BackgroundRefresh` with the run's events. `RegisterPush`, `UnregisterPush` and `PushDistributors` reach the host the backend connected (`driver.ConnectPush`), which only Android's does, and report `ErrPushUnavailable` without one.
+
+- `Push.java` keeps each registration in the app's shared preferences: its instance, a random token, its distributor and whether it has an endpoint. A message that starts the app so finds its instance. The token of a refused registration is not used again, as the specification asks.
+- `PushReceiver` is exported, as distributors are other apps, and drops what carries no registration's token. It queues the event as work of a job (`PUSH_JOB_ID` `0x6e736775`) in `BackgroundRefreshService`, and acknowledges it to the distributor once the system took it.
+- The job waits for a network and is expedited from Android 12, or regular once the app used its quota of expedited jobs. A run takes the events that wait, and those that come meanwhile go to the next run in the same process. After an error the system keeps the run's events and gives each five times at most.
+- A distributor binds to `PushRaiseService` as it sends a message, which raises the app to the foreground so that it may use the network while the device is idle.
+- `android.push: unifiedpush` declares these and the query that finds distributors, in packages and `-embed` libraries; the runtime tells the process through `NSGO_PUSH`.
+
+`nsgotest.Push` connects a model host (`driver.ConnectPushTest`) that keeps the registrations and whose `DeliverPush` runs the handler on the test's goroutine.
 
 ## Background time
 

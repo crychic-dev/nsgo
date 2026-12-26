@@ -342,13 +342,13 @@ func TestAndroidLibraries(t *testing.T) {
 			t.Errorf("an app that %s declares %v, want %v", c.name, libs, c.want)
 		}
 	}
-	if m := aarManifest(false, nil, false, false, false, false, false, ""); strings.Contains(m, "uses-library") {
+	if m := aarManifest(false, nil, false, false, false, false, false, false, ""); strings.Contains(m, "uses-library") {
 		t.Errorf("an app that reads no geometry declares a library:\n%s", m)
 	}
-	if m := aarManifest(false, []string{windowExtensions}, false, false, false, false, false, ""); !strings.Contains(m, `<uses-library android:name="androidx.window.extensions" android:required="false" />`) {
+	if m := aarManifest(false, []string{windowExtensions}, false, false, false, false, false, false, ""); !strings.Contains(m, `<uses-library android:name="androidx.window.extensions" android:required="false" />`) {
 		t.Errorf("the AAR's manifest lacks the window extensions:\n%s", m)
 	}
-	if m := aarManifest(false, nil, false, false, false, false, false, ""); !strings.Contains(m, `android.intent.action.PROCESS_TEXT`) || !strings.Contains(m, `android:mimeType="text/plain"`) {
+	if m := aarManifest(false, nil, false, false, false, false, false, false, ""); !strings.Contains(m, `android.intent.action.PROCESS_TEXT`) || !strings.Contains(m, `android:mimeType="text/plain"`) {
 		t.Errorf("the AAR's manifest lacks the ACTION_PROCESS_TEXT query:\n%s", m)
 	}
 }
@@ -359,7 +359,7 @@ func TestAndroidLiveUpdateReceiverManifests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, manifest := range map[string]string{"APK": string(data), "AAR": aarManifest(false, nil, false, false, false, false, false, "")} {
+	for name, manifest := range map[string]string{"APK": string(data), "AAR": aarManifest(false, nil, false, false, false, false, false, false, "")} {
 		var doc struct {
 			Application struct {
 				Receivers []struct {
@@ -598,7 +598,7 @@ func TestBackgroundMotionAARIsExplicitAndNonExported(t *testing.T) {
 		for _, motion := range []bool{false, true} {
 			for _, dataSync := range []bool{false, true} {
 				for _, mediaPlayback := range []bool{false, true} {
-					text := aarManifest(overlay, nil, motion, dataSync, mediaPlayback, false, false, "")
+					text := aarManifest(overlay, nil, motion, dataSync, mediaPlayback, false, false, false, "")
 					if strings.Contains(text, apk.MotionService) != motion || strings.Contains(text, `android:foregroundServiceType="shortService"`) != motion {
 						t.Fatalf("motion service opt-in lost: overlay=%v motion=%v dataSync=%v mediaPlayback=%v", overlay, motion, dataSync, mediaPlayback)
 					}
@@ -639,10 +639,36 @@ func TestBackgroundMotionAARIsExplicitAndNonExported(t *testing.T) {
 	}
 }
 
+// TestPushAARReachesDistributors checks that an AAR with android.push declares what UnifiedPush distributors reach, exported, and the job service its events run in, and that one without it declares none of them.
+func TestPushAARReachesDistributors(t *testing.T) {
+	for _, push := range []bool{false, true} {
+		text := aarManifest(false, nil, false, false, false, false, false, push, "")
+		if err := xml.Unmarshal([]byte(text), new(struct{})); err != nil {
+			t.Fatalf("push=%v: AAR manifest is not valid XML: %v\n%s", push, err, text)
+		}
+		parts := []string{
+			`<receiver android:name="` + apk.PushReceiver + `" android:exported="true">`,
+			`<service android:name="` + apk.PushRaiseService + `" android:exported="true">`,
+			`<action android:name="` + apk.PushRaiseAction + `" />`,
+			`<action android:name="` + apk.PushRegisterAction + `" />`,
+			`android:name="` + apk.BackgroundRefreshService + `" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"`,
+			`android:name="dev.oneo.nsgo.background.push" android:value="true"`,
+		}
+		for _, action := range apk.PushActions {
+			parts = append(parts, `<action android:name="`+action+`" />`)
+		}
+		for _, part := range parts {
+			if strings.Contains(text, part) != push {
+				t.Errorf("push=%v: AAR manifest has %s: %v\n%s", push, part, !push, text)
+			}
+		}
+	}
+}
+
 func TestBackgroundRefreshAARIsExplicitAndNonExported(t *testing.T) {
 	for _, refresh := range []bool{false, true} {
 		for _, processing := range []bool{false, true} {
-			text := aarManifest(false, nil, false, false, false, refresh, processing, "")
+			text := aarManifest(false, nil, false, false, false, refresh, processing, false, "")
 			if err := xml.Unmarshal([]byte(text), new(struct{})); err != nil {
 				t.Fatalf("refresh=%v processing=%v: AAR manifest is not valid XML: %v\n%s", refresh, processing, err, text)
 			}

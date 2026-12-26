@@ -83,6 +83,8 @@ type Manifest struct {
 	BackgroundRefresh bool
 	// BackgroundProcessing declares the runtime's BackgroundRefreshService for long constrained processing jobs (core.OnBackgroundProcessing) with RECEIVE_BOOT_COMPLETED.
 	BackgroundProcessing bool
+	// UnifiedPush declares what push messages come through (mobile.OnPush): the runtime's PushReceiver and PushRaiseService, which UnifiedPush distributors reach, its BackgroundRefreshService, whose jobs run the handler, and the query that finds the distributors.
+	UnifiedPush bool
 	// Location declares the runtime's LocationService, the location foreground service a background location stream runs in (core.LocationOptions.Background), for an app whose Permissions name FOREGROUND_SERVICE_LOCATION; an app without it declares no such service, which Google Play would ask it to justify.
 	Location bool
 	// Libraries are the shared libraries of the device the app uses where it has them, by name, as uses-library elements that do not require them.
@@ -250,8 +252,22 @@ const (
 	// BackgroundRefreshService is the runtime's JobService for background refreshes (Manifest.BackgroundRefresh), and BootCompletedPermission what persists its job.
 	BackgroundRefreshService = "dev.oneo.nsgo.BackgroundRefreshService"
 	BootCompletedPermission  = "android.permission.RECEIVE_BOOT_COMPLETED"
-	OverlaySubtype           = "Keeps a window the user opened over other apps showing"
+	// PushReceiver hears UnifiedPush distributors, which bind to PushRaiseService as they send it a message (Manifest.UnifiedPush).
+	PushReceiver     = "dev.oneo.nsgo.PushReceiver"
+	PushRaiseService = "dev.oneo.nsgo.PushRaiseService"
+	// PushRegisterAction is what a UnifiedPush distributor's receiver takes registrations by, and PushRaiseAction what it finds PushRaiseService by.
+	PushRegisterAction = "org.unifiedpush.android.distributor.REGISTER"
+	PushRaiseAction    = "org.unifiedpush.android.connector.RAISE_TO_FOREGROUND"
+	OverlaySubtype     = "Keeps a window the user opened over other apps showing"
 )
+
+// PushActions are what UnifiedPush distributors send PushReceiver.
+var PushActions = []string{
+	"org.unifiedpush.android.connector.NEW_ENDPOINT",
+	"org.unifiedpush.android.connector.MESSAGE",
+	"org.unifiedpush.android.connector.UNREGISTERED",
+	"org.unifiedpush.android.connector.REGISTRATION_FAILED",
+}
 
 // styles are the framework styles a manifest may name. A reference needs
 // the framework's resource ID, which the SDK's aapt2 resolves; these stay
@@ -536,7 +552,24 @@ func appManifest(template []byte, m Manifest) (*node, error) {
 	if m.Motion {
 		app.kids = append(app.kids, foregroundService(MotionService, "shortService"))
 	}
-	if m.BackgroundRefresh || m.BackgroundProcessing {
+	if m.UnifiedPush {
+		queries := child(root, "queries")
+		if queries == nil {
+			return nil, errors.New("manifest: no queries element")
+		}
+		queries.kids = append(queries.kids, withActions("intent", PushRegisterAction))
+		for _, c := range []struct {
+			tag, name string
+			actions   []string
+		}{{"receiver", PushReceiver, PushActions}, {"service", PushRaiseService, []string{PushRaiseAction}}} {
+			component := &node{name: xml.Name{Local: c.tag}, kids: []*node{withActions("intent-filter", c.actions...)}}
+			setAttr(component, androidNS, "name", c.name)
+			// Distributors are other apps.
+			setAttr(component, androidNS, "exported", "true")
+			app.kids = append(app.kids, component)
+		}
+	}
+	if m.BackgroundRefresh || m.BackgroundProcessing || m.UnifiedPush {
 		job := &node{name: xml.Name{Local: "service"}}
 		setAttr(job, androidNS, "name", BackgroundRefreshService)
 		setAttr(job, androidNS, "exported", "false")
@@ -550,6 +583,12 @@ func appManifest(template []byte, m Manifest) (*node, error) {
 		if m.BackgroundProcessing {
 			meta := &node{name: xml.Name{Local: "meta-data"}}
 			setAttr(meta, androidNS, "name", "dev.oneo.nsgo.background.processing")
+			setAttr(meta, androidNS, "value", "true")
+			job.kids = append(job.kids, meta)
+		}
+		if m.UnifiedPush {
+			meta := &node{name: xml.Name{Local: "meta-data"}}
+			setAttr(meta, androidNS, "name", "dev.oneo.nsgo.background.push")
 			setAttr(meta, androidNS, "value", "true")
 			job.kids = append(job.kids, meta)
 		}
@@ -589,6 +628,17 @@ func appManifest(template []byte, m Manifest) (*node, error) {
 		}
 	}
 	return root, nil
+}
+
+// withActions is a tag element, such as an intent-filter, that names actions.
+func withActions(tag string, actions ...string) *node {
+	n := &node{name: xml.Name{Local: tag}}
+	for _, name := range actions {
+		action := &node{name: xml.Name{Local: "action"}}
+		setAttr(action, androidNS, "name", name)
+		n.kids = append(n.kids, action)
+	}
+	return n
 }
 
 func openLinkFilter(scheme string) *node {

@@ -319,6 +319,7 @@ var coreFileSubsystem = map[string]coreSubsystem{
 	"presence.go":           subServices,
 	"processstart.go":       subServices,
 	"purchases.go":          subServices,
+	"push.go":               subServices,
 	"scan.go":               subServices,
 	"search.go":             subServices,
 	"secrets.go":            subServices,

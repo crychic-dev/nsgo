@@ -2080,6 +2080,9 @@ const (
 // androidChannelName is a valid channel key in nsgo.yaml's android.channels.
 var androidChannelName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
+// AndroidPushUnifiedPush is the value android.push takes.
+const AndroidPushUnifiedPush = "unifiedpush"
+
 // AndroidScreenOrientations are the values android.screen_orientation takes: Android's own for <activity android:screenOrientation>.
 var AndroidScreenOrientations = []string{
 	"unspecified", "behind", "landscape", "portrait", "reverseLandscape", "reversePortrait",
@@ -2109,6 +2112,9 @@ func (c *Config) validateAndroid() error {
 	}
 	if a.ScreenOrientation != "" && !slices.Contains(AndroidScreenOrientations, a.ScreenOrientation) {
 		return fmt.Errorf("android.screen_orientation: %q is not one of %s", a.ScreenOrientation, strings.Join(AndroidScreenOrientations, ", "))
+	}
+	if a.Push != "" && a.Push != AndroidPushUnifiedPush {
+		return fmt.Errorf("android.push: %q is not %s", a.Push, AndroidPushUnifiedPush)
 	}
 	return nil
 }
