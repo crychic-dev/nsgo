@@ -770,6 +770,8 @@ type AndroidConfig struct {
 	DataSync bool `yaml:"data_sync"`
 	// MediaPlayback declares the runtime's mediaPlayback foreground service (MediaPlaybackService) for Now Playing and background media playback.
 	MediaPlayback bool `yaml:"media_playback"`
+	// NFCHCEAIDs declares ISO 7816-4 Application Identifiers (5-16 bytes of uppercase hex) served by NfcHceService for Android Host-based Card Emulation.
+	NFCHCEAIDs []string `yaml:"nfc_hce_aids"`
 	// Push names what brings the app its push messages (mobile.OnPush): unifiedpush, for a distributor app the user installs, or empty for none.
 	Push                 string `yaml:"push"`
 	LoopbackCleartext    bool   `yaml:"loopback_cleartext"`

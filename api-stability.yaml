@@ -55,6 +55,7 @@ packages:
   mobile: stable
   mobile/locales: stable
   nativeext: experimental
+  nfc: experimental
   nsgotest: stable
   project: stable
   screencapture: experimental
