@@ -3032,6 +3032,12 @@ func encodeBatchWithImageCache(w *writer, b *driver.MountBatch, first, sendScrol
 		case driver.ItemEditMenu:
 			w.bounds(it.Frame)
 			w.u32(it.Count)
+			custom := it.EditMenuActions()
+			w.u32(uint32(len(custom)))
+			for _, a := range custom {
+				w.str(a.Name)
+				w.str(a.Label)
+			}
 		case driver.ItemPopupMenu:
 			w.u32(it.Count)
 			w.points(it.Point.X)

@@ -48,6 +48,7 @@ type EditMenu struct {
 	Input   *View
 	Bounds  core.Bounds
 	Actions core.EditAction
+	Custom  []core.SelectionAction
 }
 
 // openViewMenu opens the menu of v or the view around it that has one (View.Menu), as iOS's button over that view takes the tap, its press reaching none of the app's views, and reports whether one opened. iOS reports no closing, so ClosePopup sends none.

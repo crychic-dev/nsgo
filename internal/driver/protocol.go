@@ -123,6 +123,7 @@ const (
 	payloadShaderOptional
 	payloadGPUViewConfig
 	payloadKeyBindingsOptional
+	payloadSelectionActionsOptional
 	payloadWindowCommand
 	payloadMenuEntries
 	payloadMenuEntriesOptional
@@ -232,7 +233,7 @@ var itemSpecs = [256]itemSpec{
 	ItemInputValue:         {DomainInput, payloadNone},
 	ItemSelection:          {DomainInput, payloadNone},
 	ItemInsertText:         {DomainInput, payloadNone},
-	ItemEditMenu:           {DomainInput, payloadNone},
+	ItemEditMenu:           {DomainInput, payloadSelectionActionsOptional},
 	ItemEvents:             {DomainInput, payloadNone},
 	ItemFocus:              {DomainInput, payloadNone},
 	ItemBlur:               {DomainInput, payloadNone},
@@ -518,6 +519,12 @@ func validatePayload(m *MountItem, pk payloadKind) error {
 		if p != nil {
 			if _, ok := p.([]KeyBinding); !ok {
 				return payloadMismatch(m.Kind, "nil or []driver.KeyBinding", p)
+			}
+		}
+	case payloadSelectionActionsOptional:
+		if p != nil {
+			if _, ok := p.([]SelectionAction); !ok {
+				return payloadMismatch(m.Kind, "nil or []driver.SelectionAction", p)
 			}
 		}
 	case payloadWindowCommand:
