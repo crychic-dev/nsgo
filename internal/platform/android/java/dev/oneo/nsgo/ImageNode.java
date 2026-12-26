@@ -46,8 +46,6 @@ class ImageNode extends FrameLayout {
         return super.dispatchTouchEvent(e);
     }
 
-    private static final int DEFAULT_FADE = 300;
-
     private final ImageView placeholder, source;
     private FrameVisibility animated;
     /** The request whose bitmaps the node shows. */
@@ -57,7 +55,7 @@ class ImageNode extends FrameLayout {
     /** Whether the request's source is shown, which the placeholder then stays under. */
     private boolean loaded;
     private Bitmap pixels;
-    private int fade = DEFAULT_FADE;
+    private int fade;
     private int mode = Protocol.RESIZE_COVER;
     private Consumer<Bitmap> restoreSample;
     /** The position on each axis: a fraction of the free space plus pixels. */
@@ -105,7 +103,7 @@ class ImageNode extends FrameLayout {
 
     /**
      * Applies an ItemImage: the resize mode, the blur's standard deviation in pixels and
-     * the fade in milliseconds, 0 for the default. A new request clears the
+     * the fade in milliseconds, 0 for none. A new request clears the
      * node until its bitmaps arrive.
      */
     void configure(int request, int mode, float blur, int fadeMillis, boolean nearest, boolean still) {
@@ -114,7 +112,7 @@ class ImageNode extends FrameLayout {
         this.nearest = nearest;
         this.still = still;
         this.mode = mode;
-        fade = fadeMillis > 0 ? fadeMillis : DEFAULT_FADE;
+        fade = Math.max(fadeMillis, 0);
         // Blurring a view needs API 31; before it fit blurs the bitmaps.
         if (Build.VERSION.SDK_INT >= 31 && blur != this.blur) {
             float radius = Look.blurRadius(blur);
@@ -278,13 +276,19 @@ class ImageNode extends FrameLayout {
         return mode == Protocol.RESIZE_COVER && data.bytes == null;
     }
 
-    /** Fades the source in, dropping the placeholder once it covers it. */
+    /** Shows the source, fading it in over the placeholder when fade > 0, and dropping the placeholder once covered. */
     void showSource(Decoded image, Encoded data, float scale, ExecutorService decoder) {
         loaded = true;
         show(source, image.drawable);
         if (image.reduced) {
             restoreSample = bitmap -> restore(bitmap, data, scale, decoder);
             restoreIfNeeded();
+        }
+        source.animate().cancel();
+        if (fade <= 0) {
+            source.setAlpha(1f);
+            show(placeholder, null);
+            return;
         }
         source.setAlpha(0f);
         source.animate().alpha(1f).setDuration(fade).withEndAction(() -> show(placeholder, null));
