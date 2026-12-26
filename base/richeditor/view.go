@@ -1974,13 +1974,16 @@ func (v *rv) placeholder() core.Node {
 		return d.ChildCount() == 1 && d.FirstChild().IsTextblock() && d.FirstChild().Content.Size == 0 && v.composing.Get() == ""
 	}
 	return core.Show{When: empty, Then: func(cx *core.Scope) core.Node {
-		return core.Text{Content: v.p.Placeholder, ContentFunc: v.p.PlaceholderFunc, Class: v.p.Classes.Placeholder, PointerEvents: core.PointerEventsNone,
+		return core.Text{Content: v.p.Placeholder, ContentFunc: v.p.PlaceholderFunc, MaxLines: 1, Class: v.p.Classes.Placeholder, PointerEvents: core.PointerEventsNone,
 			StyleFunc: func() core.Style {
 				v.geo.Get()
 				st := core.Style{Position: core.Absolute, PhysicalEdges: core.PhysicalEdges{Inset: core.SideLeft | core.SideRight}}
 				if len(v.textblocks) > 0 {
 					if b, ok := v.boxOf(v.textblocks[0]); ok {
 						st.Left, st.Top = core.Pt(core.Points(b.X)), core.Pt(core.Points(b.Y))
+						if b.Width > 0 {
+							st.Width = core.Pt(core.Points(b.Width))
+						}
 					}
 				}
 				return st.Merge(v.looks.Get().Placeholder)
