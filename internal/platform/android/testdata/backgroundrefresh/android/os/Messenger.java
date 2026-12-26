@@ -4,5 +4,10 @@ package android.os;
 public final class Messenger implements Parcelable {
     private final Handler target;
     public Messenger(Handler target) { this.target = target; }
-    public void send(Message message) { target.dispatchMessage(message); }
+    public static final java.util.List<Message> requests = new java.util.ArrayList<>();
+    public Messenger(IBinder binder) { target = null; }
+    public void send(Message message) {
+        if (target == null) requests.add(message);
+        else target.dispatchMessage(message);
+    }
 }

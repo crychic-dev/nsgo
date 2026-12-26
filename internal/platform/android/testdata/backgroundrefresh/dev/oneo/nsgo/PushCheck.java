@@ -124,73 +124,130 @@ public final class PushCheck {
         PackageManager.labels.put(GmsPush.PACKAGE, "microG Services");
         expect(!distributorList().contains(GmsPush.PACKAGE), "GMS offered without android.fcm: " + distributorList());
         Bundle meta = new Bundle();
-        meta.putString("dev.oneo.nsgo.push.fcm_sender", "431467647666");
-        meta.putString("dev.oneo.nsgo.push.fcm_endpoint", "https://push.example/fcm/");
+        String vapid = "VAPID-public-key";
+        meta.putString("dev.oneo.nsgo.push.fcm_vapid", vapid);
+        meta.putString("dev.oneo.nsgo.push.fcm_endpoint", "https://push.example/webpush/");
         PackageManager.applicationMetaData = meta;
         expect(distributorList().contains("{\"id\":\"com.google.android.gms\",\"name\":\"microG Services\"}"), "GMS not offered: " + distributorList());
 
         events().clear();
         int broadcasts = Context.sent.size();
         register(GmsPush.PACKAGE, "bob");
-        Intent asked = Context.services.get(Context.services.size() - 1);
-        expect(asked.getAction().equals(C2DM + "REGISTER") && asked.getPackage().equals(GmsPush.PACKAGE) && asked.getStringExtra("sender").equals("431467647666") && asked.extras.get("app") != null, "REGISTER carries " + asked.extras);
-        expect(Context.sent.size() == broadcasts, "registering with GMS broadcast to a distributor");
-        String token = Push.with(context, GmsPush.PACKAGE).get(0).token;
-        answer(asked, new Intent().putExtra("registration_id", "dev:APA91b"));
-        expect(events().size() == 1 && event(0, "kind").equals("registered") && event(0, "instance").equals("bob") && event(0, "endpoint").equals("https://push.example/fcm/" + token + "/dev%3AAPA91b"), "endpoint event " + events());
+        register(GmsPush.PACKAGE, "bob");
+        register(GmsPush.PACKAGE, "carol");
+        Message bob = request(1), carol = request(1);
+        expect(Context.sent.size() == broadcasts && Messenger.requests.isEmpty(), "duplicate registration");
+        Bundle data = bob.getData().getBundle("data");
+        String token = channel(bob), other = channel(carol);
+        expect(!token.equals(other) && Push.find(context, token).instance.equals("bob"), "distinct channels");
+        for (String name : List.of("sender", "subscription", "X-subscription")) expect(vapid.equals(data.getString(name)), name);
+        expect("GCM".equals(data.getString("scope")) && ("wp:" + token).equals(data.getString("X-subtype"))
+                && ("1:" + token).equals(data.getString("kid")), "Web Push registration fields");
+        gmsReceive(new Intent(C2DM + "REGISTRATION").putExtra("registration_id", "1:" + other + ":second"));
+        answer(carol, "error", "SERVICE_NOT_AVAILABLE");
+        answer(bob, "registration_id", "1:" + token + ":dev1ce:APA91b-x_y");
         Handler.drain();
-        expect(events().size() == 1, "the timeout after an answer reached the app");
+        expect(events().size() == 2 && event(0, "instance").equals("carol") && event(0, "endpoint").endsWith("/second")
+                && event(1, "kind").equals("registered") && event(1, "instance").equals("bob")
+                && event(1, "endpoint").equals("https://push.example/webpush/dev1ce%3AAPA91b-x_y"), "endpoints " + events());
+        expect(Context.bindings.isEmpty(), "registration leaked binding");
 
-        // A message that carries the token reaches the app, and others are dropped.
-        gmsReceive(new Intent(C2DM + "RECEIVE").putExtra("t", token).putExtra("m", "{\"n\":1}"));
-        expect(events().size() == 2 && event(1, "kind").equals("message") && new String(events().get(1).getIntent().getByteArrayExtra("message"), StandardCharsets.UTF_8).equals("{\"n\":1}"), "message event " + events());
-        gmsReceive(new Intent(C2DM + "RECEIVE").putExtra("t", "guessed").putExtra("m", "x"));
-        gmsReceive(new Intent(C2DM + "RECEIVE").putExtra("m", "x"));
-        gmsReceive(new Intent(C2DM + "RECEIVE").putExtra("t", token).putExtra("message_type", "deleted_messages"));
-        String unified = Push.with(context, "io.heckel.ntfy").get(0).token;
-        gmsReceive(new Intent(C2DM + "RECEIVE").putExtra("t", unified).putExtra("m", "x"));
-        expect(events().size() == 2, "a message without a GMS registration's token reached the app: " + events());
+        byte[] payload = "{\"notification\":{\"room_id\":\"!room:example.org\",\"event_id\":\"$event\"}}".getBytes(StandardCharsets.UTF_8);
+        gmsReceive(new Intent(C2DM + "RECEIVE").putExtra("subtype", "wp:" + token).putExtra("rawData", payload).putExtra("google.message_id", "m1"));
+        expect(event(2, "kind").equals("message") && event(2, "instance").equals("bob")
+                && java.util.Arrays.equals(events().get(2).getIntent().getByteArrayExtra("message"), payload), "message " + events());
+        ack(2);
+        ack(3);
+        JobScheduler.refuseWork = true;
+        gmsReceive(new Intent(C2DM + "RECEIVE").putExtra("subtype", "wp:" + token).putExtra("rawData", payload).putExtra("google.message_id", "m1"));
+        JobScheduler.refuseWork = false;
+        ack(2);
+        Handler.drain();
+        expect(Messenger.requests.isEmpty() && android.content.BroadcastReceiver.pending == 0, "ack for unqueued message or pending broadcast");
+        String unified = last(DISTRIBUTOR + "REGISTER", "io.heckel.ntfy").getStringExtra("token");
+        for (String subtype : List.of("wp:" + unified, "wp:guessed", token)) {
+            gmsReceive(new Intent(C2DM + "RECEIVE").putExtra("subtype", subtype).putExtra("rawData", payload));
+        }
+        gmsReceive(new Intent(C2DM + "RECEIVE").putExtra("subtype", "wp:" + token).putExtra("message_type", "deleted_messages").putExtra("rawData", payload));
+        gmsReceive(new Intent(C2DM + "RECEIVE").putExtra("t", token).putExtra("m", "legacy"));
+        expect(events().size() == 4 && event(3, "instance").equals("bob"), "legacy or unknown channel " + events());
 
-        // A new FCM token gives the registration a new endpoint.
-        gmsReceive(new Intent(C2DM + "REGISTRATION").putExtra("registration_id", "next"));
-        expect(events().size() == 3 && event(2, "kind").equals("registered") && event(2, "endpoint").equals("https://push.example/fcm/" + token + "/next"), "refreshed event " + events());
-
-        // Ending the registration asks nothing of GMS, which keeps the app's one token.
-        int started = Context.services.size();
-        broadcasts = Context.sent.size();
+        register(GmsPush.PACKAGE, "bob");
+        Message refresh = request(1);
+        Handler.drain();
+        answer(refresh, "registration_id", "1:" + token + ":too-late");
+        expect(events().size() == 4 && Push.find(context, token).active, "timeout removed active registration");
+        gmsReceive(new Intent(C2DM + "REGISTRATION").putExtra("registration_id", "1:" + token + ":next"));
+        expect(events().size() == 5 && event(4, "instance").equals("bob") && event(4, "endpoint").endsWith("/next"), "refresh reached another channel");
         command(new NsgoEngine(context), "{\"op\":\"push_unregister\",\"instance\":\"bob\"}");
-        expect(Context.services.size() == started && Context.sent.size() == broadcasts && Push.with(context, GmsPush.PACKAGE).isEmpty(), "unregistering reached GMS");
+        Message remove = request(1);
+        expect(channel(remove).equals(token) && "1".equals(remove.getData().getBundle("data").getString("delete"))
+                && Push.find(context, token) == null && Push.find(context, other).active, "unsubscribe removed another channel");
+        answer(remove, "unregistered", "ok");
 
-        // GMS that does not answer fails the registration for want of a network, one that refuses for its reason, and the next request takes a new token.
         events().clear();
         register(GmsPush.PACKAGE, "bob");
-        String silent = Push.with(context, GmsPush.PACKAGE).get(0).token;
+        String silent = channel(request(1));
         Handler.drain();
-        expect(events().size() == 1 && event(0, "kind").equals("failed") && event(0, "reason").equals("NETWORK") && Push.find(context, silent) == null, "timeout event " + events());
+        expect(events().size() == 1 && event(0, "reason").equals("NETWORK") && Push.find(context, silent) == null, "timeout event " + events());
         register(GmsPush.PACKAGE, "bob");
-        expect(!Push.with(context, GmsPush.PACKAGE).get(0).token.equals(silent), "a refused token was used again");
-        answer(Context.services.get(Context.services.size() - 1), new Intent().putExtra("error", "SERVICE_NOT_AVAILABLE"));
+        Message unavailable = request(1);
+        expect(!channel(unavailable).equals(silent), "a refused token was used again");
+        answer(unavailable, "error", "SERVICE_NOT_AVAILABLE");
         register(GmsPush.PACKAGE, "bob");
-        answer(Context.services.get(Context.services.size() - 1), new Intent().putExtra("error", "AUTHENTICATION_FAILED"));
+        answer(request(1), "registration_id", "1:" + other + ":wrong-channel");
         Context.failServices = true;
         register(GmsPush.PACKAGE, "bob");
-        Context.failServices = false;
         Handler.drain();
-        expect(events().size() == 4 && event(1, "reason").equals("NETWORK") && event(2, "reason").equals("INTERNAL_ERROR") && event(3, "reason").equals("INTERNAL_ERROR"), "failure events " + events());
+        Context.failServices = false;
+        register(GmsPush.PACKAGE, "bob");
+        Message lost = request(1);
+        Context.bindings.get(0).onServiceDisconnected(null);
+        answer(lost, "registration_id", "1:" + channel(lost) + ":late");
+        Handler.drain();
+        expect(events().size() == 5 && event(1, "reason").equals("NETWORK") && event(2, "reason").equals("INTERNAL_ERROR")
+                && event(3, "reason").equals("INTERNAL_ERROR") && event(4, "reason").equals("NETWORK"), "failure events " + events());
+        expect(Context.bindings.isEmpty() && Messenger.requests.isEmpty(), "unfinished IPC");
         PackageManager.applicationMetaData = null;
         events().clear();
+    }
+
+    private static Message request(int opcode) {
+        Handler.drainImmediate();
+        Message request = Messenger.requests.remove(0);
+        Bundle data = request.getData();
+        expect(request.what == opcode && request.arg1 == 1 && context.getPackageName().equals(data.getString("pkg"))
+                && data.getBoolean("oneWay") == (opcode != 1), "unexpected GMS request");
+        return request;
+    }
+
+    private static String channel(Message request) {
+        String subtype = request.getData().getBundle("data").getString("subtype");
+        expect(subtype.startsWith("wp:"), "missing channel prefix");
+        return subtype.substring(3);
+    }
+
+    private static void answer(Message request, String key, String value) {
+        Message reply = Message.obtain();
+        Bundle data = new Bundle();
+        data.putString(key, value);
+        reply.getData().putBundle("data", data);
+        request.replyTo.send(reply);
+    }
+
+    private static void ack(int opcode) {
+        Message request = request(opcode);
+        Bundle data = request.getData().getBundle("data");
+        expect("m1".equals(data.getString("google.message_id")) && data.getBoolean("supports_message_handled") == (opcode == 2), "ACK fields");
+        Message reply = Message.obtain();
+        reply.getData().putBoolean("ack", true);
+        request.replyTo.send(reply);
     }
 
     private static String distributorList() throws Exception {
         NsgoEngine owner = new NsgoEngine(context);
         command(owner, "{\"op\":\"push_distributors\",\"seq\":1}");
         return new JSONObject(owner.written.get(0)).optString("distributors");
-    }
-
-    private static void answer(Intent asked, Intent reply) {
-        Message message = new Message();
-        message.obj = reply;
-        ((Messenger) asked.extras.get("google.messenger")).send(message);
     }
 
     private static void gmsReceive(Intent intent) {

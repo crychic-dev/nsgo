@@ -845,13 +845,13 @@ func TestEncodeManifestUnifiedPush(t *testing.T) {
 }
 
 func TestEncodeManifestFCM(t *testing.T) {
-	for _, fcm := range []FCM{{}, {Sender: 431467647666, Endpoint: "https://push.example/fcm/"}} {
+	for _, fcm := range []FCM{{}, {VAPID: "BInZOPTxkqsQg9OKAmIU2JWXmJC4lPNFcet0FsgmCKsVhocU96fkUgLtM4j66ceMoIBv8n0a96l8SmRJrbwPQAc", Endpoint: "https://push.example/webpush/"}} {
 		data, err := EncodeManifest(androidruntime.Manifest, Manifest{Package: "dev.oneo.nsgo.test", UnifiedPush: true, FCM: fcm})
 		if err != nil {
 			t.Fatal(err)
 		}
 		root := decodeXML(t, data).root
-		enabled := fcm.Sender > 0
+		enabled := fcm.VAPID != ""
 		finds := false
 		for _, kid := range root.child(t, "queries").kids {
 			if kid.name == "package" && kid.string(t, "name") == GmsPackage {
@@ -878,8 +878,8 @@ func TestEncodeManifestFCM(t *testing.T) {
 			t.Fatalf("fcm %+v: the manifest finds GMS: %v, asks for its permission: %v, declares the receiver: %v", fcm, finds, asks, receiver != nil)
 		}
 		if !enabled {
-			if _, ok := meta[FCMSenderMeta]; ok {
-				t.Errorf("a manifest without FCM has %s", FCMSenderMeta)
+			if _, ok := meta[FCMVAPIDMeta]; ok {
+				t.Errorf("a manifest without FCM has %s", FCMVAPIDMeta)
 			}
 			continue
 		}
@@ -896,7 +896,7 @@ func TestEncodeManifestFCM(t *testing.T) {
 		if got != want {
 			t.Errorf("GmsPushReceiver hears\n%swant\n%s", got, want)
 		}
-		if meta[FCMSenderMeta] != "431467647666" || meta[FCMEndpointMeta] != "https://push.example/fcm/" {
+		if meta[FCMVAPIDMeta] != fcm.VAPID || meta[FCMEndpointMeta] != fcm.Endpoint {
 			t.Errorf("meta-data %v", meta)
 		}
 	}

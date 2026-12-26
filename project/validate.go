@@ -1,6 +1,8 @@
 package project
 
 import (
+	"crypto/ecdh"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -2120,10 +2122,11 @@ func (c *Config) validateAndroid() error {
 		if a.Push != AndroidPushUnifiedPush {
 			return fmt.Errorf("android.fcm: needs android.push: %s", AndroidPushUnifiedPush)
 		}
-		if f.Sender <= 0 {
-			return fmt.Errorf("android.fcm.sender: must be the Firebase project number, not %d", f.Sender)
+		key, err := base64.RawURLEncoding.Strict().DecodeString(f.VAPID)
+		if _, keyErr := ecdh.P256().NewPublicKey(key); err != nil || keyErr != nil || strings.ContainsAny(f.VAPID, "\r\n") {
+			return errors.New("android.fcm.vapid: expected an uncompressed P-256 public key in unpadded base64url")
 		}
-		if u, err := url.Parse(f.Endpoint); err != nil || u.Scheme != "https" || u.Host == "" || !strings.HasSuffix(u.Path, "/") || u.RawQuery != "" || u.Fragment != "" {
+		if u, err := url.Parse(f.Endpoint); err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || !strings.HasSuffix(f.Endpoint, "/") || strings.ContainsAny(f.Endpoint, "?#") {
 			return fmt.Errorf("android.fcm.endpoint: %q is not an https URL ending in /", f.Endpoint)
 		}
 	}

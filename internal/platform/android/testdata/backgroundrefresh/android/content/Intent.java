@@ -28,6 +28,8 @@ public class Intent {
     public Intent putExtra(String key, byte[] value) { extras.put(key, value); return this; }
     public Intent putExtra(String key, PendingIntent value) { extras.put(key, value); return this; }
     public Intent putExtra(String key, android.os.Parcelable value) { extras.put(key, value); return this; }
+    public boolean hasExtra(String key) { return extras.containsKey(key); }
+    public int getIntExtra(String key, int fallback) { return extras.get(key) instanceof Integer n ? n : fallback; }
     public String getStringExtra(String key) { return extras.get(key) instanceof String s ? s : null; }
     public byte[] getByteArrayExtra(String key) { return extras.get(key) instanceof byte[] b ? b : null; }
 }

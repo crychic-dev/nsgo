@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode"
 
@@ -550,7 +549,7 @@ func aarManifest(overlay bool, libraries []string, backgroundMotion, dataSync, m
             </intent-filter>
         </service>`
 	}
-	if push && fcm.Sender > 0 {
+	if push && fcm.VAPID != "" {
 		perms += `
     <uses-permission android:name="` + apk.GmsReceivePermission + `" />`
 		queries += `
@@ -564,7 +563,7 @@ func aarManifest(overlay bool, libraries []string, backgroundMotion, dataSync, m
             <intent-filter>` + actions.String() + `
             </intent-filter>
         </receiver>
-        <meta-data android:name="` + apk.FCMSenderMeta + `" android:value="` + strconv.FormatInt(fcm.Sender, 10) + `" />
+        <meta-data android:name="` + apk.FCMVAPIDMeta + `" android:value="` + html.EscapeString(fcm.VAPID) + `" />
         <meta-data android:name="` + apk.FCMEndpointMeta + `" android:value="` + html.EscapeString(fcm.Endpoint) + `" />`
 	}
 	if backgroundRefresh || backgroundProcessing || push {
@@ -685,7 +684,7 @@ func writeAndroidAAR(f io.Writer, p *project, runtimeJar []byte, libraries []str
 		name string
 		data []byte
 	}{
-		{"AndroidManifest.xml", []byte(aarManifest(p.androidOverlay(), libraries, p.Android.BackgroundMotion, p.Android.DataSync, p.Android.MediaPlayback, p.Background.Refresh, p.Background.Processing, p.Android.Push != "", apk.FCM{Sender: p.Android.FCM.Sender, Endpoint: p.Android.FCM.Endpoint}, widgets.Receivers))},
+		{"AndroidManifest.xml", []byte(aarManifest(p.androidOverlay(), libraries, p.Android.BackgroundMotion, p.Android.DataSync, p.Android.MediaPlayback, p.Background.Refresh, p.Background.Processing, p.Android.Push != "", apk.FCM{VAPID: p.Android.FCM.VAPID, Endpoint: p.Android.FCM.Endpoint}, widgets.Receivers))},
 		{"classes.jar", classes},
 		{"R.txt", widgets.Symbols},
 		{"jni/" + abi + "/libnsgo.so", app},

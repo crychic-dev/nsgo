@@ -263,9 +263,9 @@ const (
 	OverlaySubtype     = "Keeps a window the user opened over other apps showing"
 )
 
-// FCM is the Firebase project number GMS registers the app with and the prefix of its endpoints, on the app's push gateway (Manifest.FCM).
+// FCM holds the Web Push gateway's public key and endpoint prefix.
 type FCM struct {
-	Sender   int64
+	VAPID    string
 	Endpoint string
 }
 
@@ -275,8 +275,8 @@ const (
 	GmsPackage           = "com.google.android.gms"
 	GmsSendPermission    = "com.google.android.c2dm.permission.SEND"
 	GmsReceivePermission = "com.google.android.c2dm.permission.RECEIVE"
-	// FCMSenderMeta and FCMEndpointMeta are the application meta-data GmsPush reads.
-	FCMSenderMeta   = "dev.oneo.nsgo.push.fcm_sender"
+	// FCMVAPIDMeta and FCMEndpointMeta are the application meta-data GmsPush reads.
+	FCMVAPIDMeta    = "dev.oneo.nsgo.push.fcm_vapid"
 	FCMEndpointMeta = "dev.oneo.nsgo.push.fcm_endpoint"
 )
 
@@ -544,7 +544,7 @@ func appManifest(template []byte, m Manifest) (*node, error) {
 	if m.BackgroundRefresh || m.BackgroundProcessing {
 		perms = append(slices.Clip(perms), BootCompletedPermission)
 	}
-	gms := m.UnifiedPush && m.FCM.Sender > 0
+	gms := m.UnifiedPush && m.FCM.VAPID != ""
 	if gms {
 		perms = append(slices.Clip(perms), GmsReceivePermission)
 	}
@@ -606,7 +606,7 @@ func appManifest(template []byte, m Manifest) (*node, error) {
 		setAttr(receiver, androidNS, "exported", "true")
 		setAttr(receiver, androidNS, "permission", GmsSendPermission)
 		app.kids = append(app.kids, receiver)
-		for _, meta := range [][2]string{{FCMSenderMeta, strconv.FormatInt(m.FCM.Sender, 10)}, {FCMEndpointMeta, m.FCM.Endpoint}} {
+		for _, meta := range [][2]string{{FCMVAPIDMeta, m.FCM.VAPID}, {FCMEndpointMeta, m.FCM.Endpoint}} {
 			n := &node{name: xml.Name{Local: "meta-data"}}
 			setAttr(n, androidNS, "name", meta[0])
 			setAttr(n, androidNS, "value", meta[1])

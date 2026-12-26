@@ -297,6 +297,6 @@ func androidBaseManifest(p *project, libraries []string, hostConfig string) (apk
 		BackgroundRefresh:       p.Background.Refresh,
 		BackgroundProcessing:    p.Background.Processing,
 		UnifiedPush:             p.Android.Push != "",
-		FCM:                     apk.FCM{Sender: p.Android.FCM.Sender, Endpoint: p.Android.FCM.Endpoint},
+		FCM:                     apk.FCM{VAPID: p.Android.FCM.VAPID, Endpoint: p.Android.FCM.Endpoint},
 	}, nil
 }

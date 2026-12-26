@@ -84,8 +84,8 @@ final class Push {
         Registration r = parse(instance, store(context).getString(instance, null));
         if (r == null) return;
         forget(context, r);
-        // GMS keeps one token for the app, which other registrations may use.
-        if (!r.distributor.equals(GmsPush.PACKAGE)) send(context, r, new Intent(UNREGISTER));
+        if (r.distributor.equals(GmsPush.PACKAGE)) GmsPush.unregister(context, r);
+        else send(context, r, new Intent(UNREGISTER));
     }
 
     /** Tells r's distributor that its message id arrived. */
@@ -106,19 +106,6 @@ final class Push {
                     .put("instance", r.instance)
                     .put("distributor", r.distributor)
                     .put("active", r.active));
-        }
-        return found;
-    }
-
-    /** The registrations with distributor, sorted by instance. */
-    static synchronized List<Registration> with(Context context, String distributor) {
-        SharedPreferences store = store(context);
-        List<String> instances = new ArrayList<>(store.getAll().keySet());
-        Collections.sort(instances);
-        List<Registration> found = new ArrayList<>();
-        for (String instance : instances) {
-            Registration r = parse(instance, store.getString(instance, null));
-            if (r != null && r.distributor.equals(distributor)) found.add(r);
         }
         return found;
     }

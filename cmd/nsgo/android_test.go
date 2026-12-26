@@ -667,7 +667,8 @@ func TestPushAARReachesDistributors(t *testing.T) {
 
 // TestPushAARReachesGMS checks that an AAR with android.fcm declares what GMS reaches, behind the permission only GMS holds, and the meta-data GmsPush registers with.
 func TestPushAARReachesGMS(t *testing.T) {
-	for _, fcm := range []apk.FCM{{}, {Sender: 431467647666, Endpoint: "https://push.example/fcm/"}} {
+	const vapid = "BInZOPTxkqsQg9OKAmIU2JWXmJC4lPNFcet0FsgmCKsVhocU96fkUgLtM4j66ceMoIBv8n0a96l8SmRJrbwPQAc"
+	for _, fcm := range []apk.FCM{{}, {VAPID: vapid, Endpoint: "https://push.example/webpush/"}} {
 		text := aarManifest(false, nil, false, false, false, false, false, true, fcm, "")
 		if err := xml.Unmarshal([]byte(text), new(struct{})); err != nil {
 			t.Fatalf("fcm=%+v: AAR manifest is not valid XML: %v\n%s", fcm, err, text)
@@ -676,15 +677,15 @@ func TestPushAARReachesGMS(t *testing.T) {
 			`<uses-permission android:name="` + apk.GmsReceivePermission + `" />`,
 			`<package android:name="` + apk.GmsPackage + `" />`,
 			`<receiver android:name="` + apk.GmsPushReceiver + `" android:exported="true" android:permission="` + apk.GmsSendPermission + `">`,
-			`<meta-data android:name="` + apk.FCMSenderMeta + `" android:value="431467647666" />`,
-			`<meta-data android:name="` + apk.FCMEndpointMeta + `" android:value="https://push.example/fcm/" />`,
+			`<meta-data android:name="` + apk.FCMVAPIDMeta + `" android:value="` + vapid + `" />`,
+			`<meta-data android:name="` + apk.FCMEndpointMeta + `" android:value="https://push.example/webpush/" />`,
 		}
 		for _, action := range apk.GmsActions {
 			parts = append(parts, `<action android:name="`+action+`" />`)
 		}
 		for _, part := range parts {
-			if strings.Contains(text, part) != (fcm.Sender > 0) {
-				t.Errorf("fcm=%+v: AAR manifest has %s: %v\n%s", fcm, part, fcm.Sender == 0, text)
+			if strings.Contains(text, part) != (fcm.VAPID != "") {
+				t.Errorf("fcm=%+v: AAR manifest has %s: %v\n%s", fcm, part, fcm.VAPID == "", text)
 			}
 		}
 	}
