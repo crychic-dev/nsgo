@@ -3779,6 +3779,7 @@ func (s *surface) connectBackgroundRefresh() {
 	if wantPush {
 		driver.ConnectPush(s.background.pushHost())
 	}
+	driver.ConnectBackgroundControl(s.background.controlHost())
 }
 
 func (s *surface) connectAppShortcuts() {

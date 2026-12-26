@@ -29,6 +29,7 @@ func TestConnectPushWorksWithoutSurface(t *testing.T) {
 	s.connectBackgroundRefresh()
 	defer func() {
 		driver.ConnectPush(nil)
+		driver.ConnectBackgroundControl(nil)
 		if s.background != nil {
 			s.background.close()
 		}
@@ -129,5 +130,38 @@ func TestConnectPushWorksWithoutSurface(t *testing.T) {
 	s.background.report(fmt.Appendf(nil, `{"op":"registrations","seq":%d,"registrations":[{"instance":"alice","distributor":"io.heckel.ntfy","active":true}]}`, cmd.Seq))
 	if r := <-regAnswer; r.err != nil || !slices.Equal(r.found, []driver.PushRegistration{{Instance: "alice", Distributor: "io.heckel.ntfy", Active: true}}) {
 		t.Errorf("Registrations returned %+v", r)
+	}
+
+	ctrl := driver.CurrentBackgroundControlHost()
+	if ctrl == nil {
+		t.Fatal("connectBackgroundRefresh did not connect BackgroundControlHost")
+	}
+	type statusRes struct {
+		st  driver.BackgroundStatus
+		err error
+	}
+	stCh := make(chan statusRes, 1)
+	go func() {
+		st, err := ctrl.Status("io.heckel.ntfy")
+		stCh <- statusRes{st, err}
+	}()
+	cmd = read()
+	if cmd.Op != "background_status" || cmd.PackageID != "io.heckel.ntfy" || cmd.Seq == 0 {
+		t.Fatalf("Status sent %+v", cmd)
+	}
+	s.background.report(fmt.Appendf(nil, `{"op":"background_status","seq":%d,"status":{"ignoring_battery_optimizations":true,"background_restricted":false,"standby_bucket":10}}`, cmd.Seq))
+	if res := <-stCh; res.err != nil || !res.st.IgnoringBatteryOptimizations || res.st.StandbyBucket != 10 {
+		t.Errorf("Status returned %+v", res)
+	}
+
+	openCh := make(chan error, 1)
+	go func() { openCh <- ctrl.OpenSettings("autostart", "") }()
+	cmd = read()
+	if cmd.Op != "open_background_settings" || cmd.Target != "autostart" || cmd.Seq == 0 {
+		t.Fatalf("OpenSettings sent %+v", cmd)
+	}
+	s.background.report(fmt.Appendf(nil, `{"op":"background_settings","seq":%d,"opened":true}`, cmd.Seq))
+	if err := <-openCh; err != nil {
+		t.Errorf("OpenSettings returned %v", err)
 	}
 }

@@ -437,6 +437,22 @@ public final class BackgroundRefreshService extends JobService {
             case "push_unregister":
                 Push.unregister(context, cmd.optString("instance"));
                 break;
+            case "background_status": {
+                JSONObjectBuilder answer = new JSONObjectBuilder().put("op", "background_status").put("seq", cmd.optLong("seq"));
+                try {
+                    answer.put("status", BackgroundSettings.status(context, cmd.optString("package_id")));
+                } catch (JSONException | RuntimeException e) {
+                    Log.w(TAG, "cannot read background status", e);
+                }
+                owner.write(Protocol.BACKGROUND_REFRESH, report(answer));
+                break;
+            }
+            case "open_background_settings": {
+                boolean opened = BackgroundSettings.openSettings(context, owner, cmd.optString("target"), cmd.optString("package_id"));
+                owner.write(Protocol.BACKGROUND_REFRESH, report(new JSONObjectBuilder()
+                        .put("op", "background_settings").put("seq", cmd.optLong("seq")).put("opened", opened)));
+                break;
+            }
             case "done":
                 finish(cmd.optLong("run"), cmd.optBoolean("ok"));
                 break;

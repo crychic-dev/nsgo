@@ -12,6 +12,8 @@ public class Context {
     /** The broadcasts sent, in order, and whether each shared the app's identity. */
     public static final List<Intent> sent = new ArrayList<>();
     public static final List<Boolean> identified = new ArrayList<>();
+    public static final List<Intent> startedActivities = new ArrayList<>();
+    public static final java.util.Set<String> failStart = new java.util.HashSet<>();
     public Context getApplicationContext() { return this; }
     public int checkSelfPermission(String name) { return PackageManager.PERMISSION_GRANTED; }
     public PackageManager getPackageManager() { return new PackageManager(); }
@@ -19,5 +21,16 @@ public class Context {
     public SharedPreferences getSharedPreferences(String name, int mode) { return preferences; }
     public void sendBroadcast(Intent intent) { sendBroadcast(intent, null, null); }
     public void sendBroadcast(Intent intent, String permission, Bundle options) { sent.add(intent); identified.add(options != null); }
-    public <T> T getSystemService(Class<T> type) { return type == JobScheduler.class ? type.cast(JobScheduler.app()) : null; }
+    public void startActivity(Intent intent) {
+        String key = intent.getComponent() != null ? intent.getComponent().toString() : intent.getAction();
+        if (failStart.contains(key)) throw new SecurityException("denied: " + key);
+        startedActivities.add(intent);
+    }
+    public <T> T getSystemService(Class<T> type) {
+        if (type == JobScheduler.class) return type.cast(JobScheduler.app());
+        if (type == android.os.PowerManager.class) return type.cast(new android.os.PowerManager());
+        if (type == android.app.ActivityManager.class) return type.cast(new android.app.ActivityManager());
+        if (type == android.app.usage.UsageStatsManager.class) return type.cast(new android.app.usage.UsageStatsManager());
+        return null;
+    }
 }

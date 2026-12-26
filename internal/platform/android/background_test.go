@@ -188,13 +188,17 @@ func TestPushRuntime(t *testing.T) {
 	runBackgroundCheck(t, "PushCheck")
 }
 
+func TestBackgroundSettingsRuntime(t *testing.T) {
+	runBackgroundCheck(t, "BackgroundSettingsCheck")
+}
+
 func runBackgroundCheck(t *testing.T, check string) {
 	t.Helper()
 	testhost.RequireSource(t)
 	javac, java := androidJDK(t)
 	classes := t.TempDir()
 	args := []string{"-d", classes}
-	for _, name := range []string{"BackgroundRefreshService", "Protocol", "Push", "PushReceiver"} {
+	for _, name := range []string{"BackgroundRefreshService", "BackgroundSettings", "Protocol", "Push", "PushReceiver"} {
 		args = append(args, "java/dev/oneo/nsgo/"+name+".java")
 	}
 	if err := filepath.WalkDir("testdata/backgroundrefresh", func(path string, entry fs.DirEntry, err error) error {
