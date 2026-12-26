@@ -3241,7 +3241,7 @@ func encodeBatchWithImageCache(w *writer, b *driver.MountBatch, first, sendScrol
 			f := it.Media().FilesRequest()
 			types, _ := f.MIMETypes()
 			w.u32(it.Count)
-			w.u32(uint32(f.Limit))
+			w.u32(uint32(f.Limit) | pickFilesMedia)
 			w.u32(uint32(len(types)))
 			for _, t := range types {
 				w.str(t)
