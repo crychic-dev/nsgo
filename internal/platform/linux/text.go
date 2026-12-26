@@ -1712,9 +1712,15 @@ func (p *preparedText) placeAttachments(l *textLayout) {
 	defer pangoLayoutIterFree(iter)
 	for {
 		if run := pangoLayoutIterGetRun(iter); run != 0 {
-			item := *(*uintptr)(cPointer(run))
-			offset := int(*(*int32)(cPointer(item)))
-			length := int(*(*int32)(unsafe.Add(cPointer(item), 4)))
+			item := *(**pangoItem)(cPointer(run))
+			if item.analysis.flags&pangoAnalysisIsEllipsis != 0 {
+				if pangoLayoutIterNextRun(iter) == 0 {
+					break
+				}
+				continue
+			}
+			offset := int(item.offset)
+			length := int(item.length)
 			for i, at := range p.atts {
 				if at.Offset != offset || length != placeholderLen {
 					continue
