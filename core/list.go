@@ -1116,7 +1116,10 @@ func (t *Tree) updateList(v *node) bool {
 		}
 	}
 	slices.SortFunc(ranges, func(a, b stickyRange) int { return int(a.Cell) - int(b.Cell) })
-	ln.sticky = ranges
+	if !slices.Equal(ln.sticky, ranges) {
+		ln.sticky = ranges
+		t.stickyDirty = true
+	}
 
 	total := st.contentLen() - st.padStart - st.padEnd
 	wantCross := ln.crossExtent
@@ -1555,6 +1558,10 @@ func (t *Tree) runListUpdate(l *node) bool {
 // sendSticky sends each scroll view's sticky cells when they changed:
 // its own list's and those of the lists in its viewport.
 func (t *Tree) sendSticky() {
+	if !t.stickyDirty && !t.fullRound && !t.checking {
+		return
+	}
+	t.stickyDirty = false
 	views := map[*node]bool{}
 	for _, l := range t.lists {
 		if l.deleted {

@@ -1023,6 +1023,7 @@ func (t *Tree) setFrame(n *node, f Bounds) bool {
 	n.frame = f
 	t.invalidatePageOrigins()
 	t.framesMoved = true
+	t.stickyDirty = true
 	t.mark(n)
 	return true
 }

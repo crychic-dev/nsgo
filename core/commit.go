@@ -698,6 +698,9 @@ func (t *Tree) commitRound(last bool) {
 	t.syncCulled()
 	for _, id := range t.released {
 		if n := t.nodes[id]; n != nil {
+			if n.scroll != nil {
+				t.stickyDirty = true
+			}
 			t.queueParentOverflow(n)
 		}
 	}
@@ -1649,6 +1652,9 @@ func (t *Tree) emitParts(n *node) bool {
 		n.created, n.pace = true, 0
 		t.views.made++
 		t.cullMadeOutside(n)
+		if n.scroll != nil {
+			t.stickyDirty = true
+		}
 		t.queueParentOverflow(n)
 	}
 	// What goes into an item is a copy made only when it is sent: the
