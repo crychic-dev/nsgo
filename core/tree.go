@@ -3485,6 +3485,12 @@ func (t *Tree) mountText(cx *Scope, parent *node, v *Text) {
 			if moved {
 				n.children = slices.DeleteFunc(n.children, func(c *node) bool { return c.deleted })
 				t.childrenChanged(n)
+				if k > 0 {
+					// New or reordered attachment views need placeAttachments even when the
+					// shaped text and placeholder sizes match the previous commit.
+					n.text.resent = true
+					t.mark(n)
+				}
 			}
 			t.followSpanClasses(n)
 			if n.created && hadCtx != n.text.hasSpanContextMenu() {
