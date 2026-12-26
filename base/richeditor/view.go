@@ -104,9 +104,12 @@ type NodeView func(cx *core.Scope, props NodeProps) core.Node
 // FlexGrow gives it a fixed box the document scrolls in.
 type View struct {
 	// Editor is the session it shows; without one it makes its own of
-	// StarterKit and TableKit from Markdown.
-	Editor   *Session
-	Markdown string
+	// StarterKit and TableKit from Markdown. EditorFunc, when set, supplies
+	// the session reactively and swaps sessions in place without unmounting
+	// the view or disturbing focus or the software keyboard.
+	Editor     *Session
+	EditorFunc func() *Session
+	Markdown   string
 	// Placeholder shows while the document is empty. PlaceholderFunc, when
 	// set, supplies it reactively in place of Placeholder.
 	Placeholder     string
@@ -496,6 +499,11 @@ func parseStyles(p View) func() *Styles {
 // Render implements core.Node.
 func (p View) Render(cx *core.Scope) core.Node {
 	s := p.Editor
+	if p.EditorFunc != nil {
+		if next := core.Untracked(cx, p.EditorFunc); next != nil {
+			s = next
+		}
+	}
 	if s == nil {
 		var err error
 		s, err = NewSession(SessionConfig{Extensions: append(StarterKit(StarterOptions{}), TableKit(TableOptions{})), Markdown: p.Markdown})
@@ -522,9 +530,32 @@ func (p View) Render(cx *core.Scope) core.Node {
 		hidden: v.hiddenRanges, unfold: v.unfold}
 	s.views = append(s.views, h)
 	stop := s.Subscribe(func(st *State, trs []*Transaction) { v.changed(st, trs) })
+	if p.EditorFunc != nil {
+		cx.Effect(func() {
+			next := p.EditorFunc()
+			if next == nil || next == v.s {
+				return
+			}
+			cx.Untrack(func() {
+				stop()
+				v.s.views = slices.DeleteFunc(v.s.views, func(o *viewHandle) bool { return o == h })
+				v.s = next
+				next.views = append(next.views, h)
+				stop = next.Subscribe(func(st *State, trs []*Transaction) { v.changed(st, trs) })
+				st := next.State()
+				v.root.built = false
+				v.cx.Batch(func() {
+					v.sync(st)
+					v.lastSel, v.lastDoc, v.lastLineage, v.lastSeq = st.Selection, st.Doc, st.lineage, st.seq
+					v.syncSink()
+					v.rev.Update(func(n int) int { return n + 1 })
+				})
+			})
+		})
+	}
 	cx.Cleanup(func() {
 		stop()
-		s.views = slices.DeleteFunc(s.views, func(o *viewHandle) bool { return o == h })
+		v.s.views = slices.DeleteFunc(v.s.views, func(o *viewHandle) bool { return o == h })
 		if p.Ref != nil && p.Ref.v == v {
 			p.Ref.v = nil
 		}
