@@ -126,10 +126,10 @@ func (s *surface) passUnpaintedAt(loc apple.CGPoint) (objc.ID, bool) {
 }
 
 // paintedHit reports whether hit or an ancestor takes the pointer in a
-// painted window (driver.Painted).
+// painted window (driver.Painted). The surface's own view, which the hit test
+// answers where no view of the tree is, draws nothing.
 func (s *surface) paintedHit(hit objc.ID) bool {
-	stop := s.native.Send(selSuperview)
-	for n := hit; n != 0 && n != stop; n = n.Send(selSuperview) {
+	for n := hit; n != 0 && n != s.native; n = n.Send(selSuperview) {
 		if v := views[n]; v != nil && driver.Painted(v.kind, v.viewStyle(), v.events, v.windowDrag) {
 			return true
 		}
