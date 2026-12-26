@@ -614,17 +614,22 @@ func (v *rv) keys(cx *core.Scope) {
 			}
 		})
 	}
+	bindIf := func(key, name string) {
+		if v.s.bindsKey(name) {
+			bind(key, name, nil)
+		}
+	}
 	for _, c := range keyChars {
 		ch := string(c)
 		switch ch {
 		case "c", "x", "v":
-			bind("mod+shift+"+ch, "Mod-Shift-"+ch, nil)
-			bind("mod+alt+"+ch, "Alt-Mod-"+ch, nil)
+			bindIf("mod+shift+"+ch, "Mod-Shift-"+ch)
+			bindIf("mod+alt+"+ch, "Alt-Mod-"+ch)
 			continue
 		}
-		bind("mod+"+ch, "Mod-"+ch, nil)
-		bind("mod+shift+"+ch, "Mod-Shift-"+ch, nil)
-		bind("mod+alt+"+ch, "Alt-Mod-"+ch, nil)
+		bindIf("mod+"+ch, "Mod-"+ch)
+		bindIf("mod+shift+"+ch, "Mod-Shift-"+ch)
+		bindIf("mod+alt+"+ch, "Alt-Mod-"+ch)
 	}
 	cx.OnKeyWith("mod+c", core.KeyOptions{When: core.KeyAlways}, v.copy)
 	cx.OnKeyWith("mod+x", core.KeyOptions{When: core.KeyAlways}, v.cut)
