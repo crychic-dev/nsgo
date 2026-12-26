@@ -52,10 +52,17 @@ func (m ContextMenu) Render(cx *core.Scope) core.Node {
 	st := newPopup(cx, m.Open, false, m.OnOpenChange, m.OnOpen, m.OnClose)
 	st.onCancel = m.OnCancel
 	anchorBounds := core.NewSignal(cx, core.Bounds{})
+	mounted := core.NewSignal(cx, core.Untracked(cx, st.open))
+	cx.Effect(func() {
+		if st.open() {
+			cx.Untrack(func() { mounted.Set(true) })
+		}
+	})
 	open := func(at core.Bounds, r Reason) {
 		if m.Disabled {
 			return
 		}
+		mounted.Set(true)
 		anchorBounds.Set(at)
 		st.set(true, r)
 	}
@@ -108,11 +115,16 @@ func (m ContextMenu) Render(cx *core.Scope) core.Node {
 				}
 				return m.Trigger
 			})}},
-		menuSurface(cx, st, nil, anchorBounds.Get, menuParts{placement: core.PlaceBottom, align: core.AlignStart, onPosition: m.OnPosition,
-			presentation: m.Presentation,
-			offset:       m.Offset, margin: m.Margin, popup: parts.Of(m.PopupClass, m.PopupStyle, m.PopupStyleFunc),
-			backdrop: parts.Of(m.BackdropClass, m.BackdropStyle, m.BackdropStyleFunc),
-			starting: parts.Part{Class: m.StartingClass, Style: m.StartingStyle},
-			ending:   parts.Part{Class: m.EndingClass, Style: m.EndingStyle}}, newMenuLevel(cx), m.Children),
+		core.Show{
+			When: mounted.Get,
+			Then: func(cx *core.Scope) core.Node {
+				return menuSurface(cx, st, nil, anchorBounds.Get, menuParts{placement: core.PlaceBottom, align: core.AlignStart, onPosition: m.OnPosition,
+					presentation: m.Presentation,
+					offset:       m.Offset, margin: m.Margin, popup: parts.Of(m.PopupClass, m.PopupStyle, m.PopupStyleFunc),
+					backdrop: parts.Of(m.BackdropClass, m.BackdropStyle, m.BackdropStyleFunc),
+					starting: parts.Part{Class: m.StartingClass, Style: m.StartingStyle},
+					ending:   parts.Part{Class: m.EndingClass, Style: m.EndingStyle}}, newMenuLevel(cx), m.Children)
+			},
+		},
 	}
 }
