@@ -491,6 +491,11 @@ func (t *Tree) commitRound() {
 	t.syncPaced()
 	t.emitMoves()
 	t.syncCulled()
+	for _, id := range t.released {
+		if n := t.nodes[id]; n != nil && n.scroll != nil {
+			t.stickyDirty = true
+		}
+	}
 	for _, n := range t.transits {
 		n.transit = false
 	}
@@ -1299,6 +1304,9 @@ func (t *Tree) emitParts(n *node) bool {
 		n.created, n.pace = true, 0
 		t.views.made++
 		t.cullMadeOutside(n)
+		if n.scroll != nil {
+			t.stickyDirty = true
+		}
 	}
 	// What goes into an item is a copy made only when it is sent: the
 	// comparison alone would otherwise put both values on the heap for

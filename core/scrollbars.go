@@ -177,6 +177,7 @@ func (t *Tree) mountBarHost(n *node) {
 		t.sticky = map[*node]bool{}
 	}
 	t.sticky[sc.barHost] = true
+	t.stickyDirty = true
 }
 
 // sizeBars keeps each bar as large as its viewport.
