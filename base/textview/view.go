@@ -134,6 +134,9 @@ type TextView struct {
 	// borders and margins of PartCodeBlockScroll and PartCodeBlockCode;
 	// without a line height there, blocks are not capped.
 	CodeBlockMaxLines int
+	// MaxLines, when above 0, caps paragraph and heading texts at that many
+	// lines, ellipsizing any overflow.
+	MaxLines int
 	// RenderTableActions shows content above each table, in
 	// PartTableActions.
 	RenderTableActions func(cx *core.Scope, table Table) core.Node
@@ -558,6 +561,9 @@ func grown[T Block](live func() Block, b T) T {
 
 // inlineText is t at at showing content, the caret after it when caret. With live, which gives the content as it grows, t follows it in place, and its attachments keep their views while they stay. blk describes the text's semantic block for Markdown/HTML selection serialization.
 func (r *renderer) inlineText(cx *core.Scope, at TextRef, content []Inline, live func() []Inline, caret func() bool, blk core.SelectionBlock, t core.Text) core.Text {
+	if r.tv.MaxLines > 0 && t.MaxLines == 0 {
+		t.MaxLines = r.tv.MaxLines
+	}
 	// A spoiler's spans change as it is revealed, so its text follows them.
 	if live == nil && caret == nil && !hasSpoiler(content) {
 		t.Spans = r.spans(nil, content, inlineContext{style: noStyle}, nil)
