@@ -43,7 +43,7 @@ type pressState struct {
 // methods, as the code Editor's.
 func (v *rv) sinkView() core.Node {
 	clear := core.RGBA(0xffffff, 0)
-	field := core.Input{Ref: v.sinkRef, Label: v.p.Label, AutoFocus: v.p.AutoFocus, AutoCapitalize: v.p.AutoCapitalize, NoAutoCorrect: v.p.NoAutoCorrect, InputAccessoryViewID: v.p.InputAccessoryViewID, Value: v.sink.Get, HideCaret: true,
+	field := core.Input{Ref: v.sinkRef, Label: v.p.Label, AutoFocus: v.p.AutoFocus, AutoCapitalize: v.p.AutoCapitalize, NoAutoCorrect: v.p.NoAutoCorrect, InputAccessoryViewID: v.p.InputAccessoryViewID, ReturnKeyType: v.p.ReturnKeyType, ReturnKeyTypeFunc: v.p.ReturnKeyTypeFunc, Value: v.sink.Get, HideCaret: true,
 		PasteBehavior: core.PasteReport, SubmitBehavior: core.SubmitBehaviorSubmit,
 		ReadonlyFunc: func() bool { v.rev.Get(); return !v.s.Editable() },
 		OnPaste:      v.pasted, OnEditAction: v.editAction, OnTextCommand: v.textCommand, OnChange: v.sinkChanged,
@@ -61,6 +61,9 @@ func (v *rv) sinkView() core.Node {
 		OnCaretDrag:       v.caretDragged,
 		OnCompositionChange: func(c core.Composition) {
 			v.resettingComposition = false
+			if v.p.OnCompositionChange != nil {
+				v.p.OnCompositionChange(c)
+			}
 			if c.Composing {
 				v.setComposition(c.Text, c.Selection, c.HasSelection, c.Clauses)
 				return
@@ -113,12 +116,16 @@ func (v *rv) sinkView() core.Node {
 		field.AccessibilityDocument = v.accessibleDocument
 		if field.Label == "" {
 			field.Label = v.p.Placeholder
+			field.LabelFunc = v.p.PlaceholderFunc
 		}
 	}
 	return field
 }
 
 func (v *rv) pasted(p core.PasteEvent) {
+	if v.p.OnPaste != nil && v.p.OnPaste(p) {
+		return
+	}
 	if len(p.Files) > 0 || len(p.URIs) > 0 {
 		if v.p.OnPasteFiles != nil {
 			paths := slices.Clone(p.URIs)

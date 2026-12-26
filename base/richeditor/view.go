@@ -107,8 +107,10 @@ type View struct {
 	// StarterKit and TableKit from Markdown.
 	Editor   *Session
 	Markdown string
-	// Placeholder shows while the document is empty.
-	Placeholder string
+	// Placeholder shows while the document is empty. PlaceholderFunc, when
+	// set, supplies it reactively in place of Placeholder.
+	Placeholder     string
+	PlaceholderFunc func() string
 	// NodeViews render node types by name: a block's in place of its own,
 	// an inline node's as a view in the line where the node stands.
 	NodeViews map[string]NodeView
@@ -141,6 +143,9 @@ type View struct {
 	// the session.
 	OnChange          func(revision int)
 	OnSelectionChange func(s Selection)
+	// OnPaste receives every paste event before OnPasteFiles and text/HTML
+	// pasting. Return true to consume the paste.
+	OnPaste func(core.PasteEvent) bool
 	// OnPasteFiles receives pasted files and images, which insert nothing.
 	OnPasteFiles func(paths []string)
 	// OnFileDrop, OnFileDragEnter and OnFileDragLeave are its view's, as a
@@ -164,8 +169,9 @@ type View struct {
 	// Only Top and Bottom count, as the editor scrolls vertically, and
 	// margins larger than the room left shrink in proportion.
 	ScrollMargin core.Edges
-	OnFocus      func()
-	OnBlur       func()
+	OnFocus             func()
+	OnBlur              func()
+	OnCompositionChange func(core.Composition)
 	AutoFocus    bool
 	// AutoCapitalize sets the editor's automatic capitalization, as core.Input's;
 	// its zero value capitalizes sentences (core.AutoCapitalizeSentences).
@@ -175,6 +181,10 @@ type View struct {
 	// InputAccessoryViewID names the InputAccessoryView shown above the
 	// software keyboard while the editor has the focus, as core.Input's.
 	InputAccessoryViewID string
+	// ReturnKeyType and ReturnKeyTypeFunc configure the software keyboard's
+	// return key, as core.Input's.
+	ReturnKeyType     core.ReturnKeyType
+	ReturnKeyTypeFunc func() core.ReturnKeyType
 	Label                string
 	Classes              Classes
 	Styles               Styles
@@ -1955,7 +1965,7 @@ func (v *rv) contentBox() core.Node {
 }
 
 func (v *rv) placeholder() core.Node {
-	if v.p.Placeholder == "" {
+	if v.p.Placeholder == "" && v.p.PlaceholderFunc == nil {
 		return core.Group{}
 	}
 	empty := func() bool {
@@ -1964,7 +1974,7 @@ func (v *rv) placeholder() core.Node {
 		return d.ChildCount() == 1 && d.FirstChild().IsTextblock() && d.FirstChild().Content.Size == 0 && v.composing.Get() == ""
 	}
 	return core.Show{When: empty, Then: func(cx *core.Scope) core.Node {
-		return core.Text{Content: v.p.Placeholder, Class: v.p.Classes.Placeholder, PointerEvents: core.PointerEventsNone,
+		return core.Text{Content: v.p.Placeholder, ContentFunc: v.p.PlaceholderFunc, Class: v.p.Classes.Placeholder, PointerEvents: core.PointerEventsNone,
 			StyleFunc: func() core.Style {
 				v.geo.Get()
 				st := core.Style{Position: core.Absolute, PhysicalEdges: core.PhysicalEdges{Inset: core.SideLeft | core.SideRight}}
