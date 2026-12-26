@@ -388,8 +388,8 @@ type App struct {
 	backgroundProcessing *backgroundProcessing
 	// push is the Push option's model of the device's distributors.
 	push *pushModel
-	// bgControl is the BackgroundControl option's model of Android battery/background controls.
-	bgControl *backgroundControlModel
+	// androidBgControl is the AndroidBackgroundControl option's model of Android battery/background controls.
+	androidBgControl *androidBackgroundControlModel
 	// searchIndex is the SearchIndex option's model of Spotlight search indexing.
 	searchIndex *searchIndexModel
 	// appShortcuts is the AppShortcuts option's model of static and dynamic app shortcuts.
@@ -943,8 +943,8 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 	if a.push != nil {
 		a.push.connect(a)
 	}
-	if a.bgControl != nil {
-		a.bgControl.connect(a)
+	if a.androidBgControl != nil {
+		a.androidBgControl.connect(a)
 	}
 	if a.searchIndex != nil {
 		a.searchIndex.connect(a)

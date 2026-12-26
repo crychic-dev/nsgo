@@ -29,7 +29,7 @@ func TestConnectPushWorksWithoutSurface(t *testing.T) {
 	s.connectBackgroundRefresh()
 	defer func() {
 		driver.ConnectPush(nil)
-		driver.ConnectBackgroundControl(nil)
+		driver.ConnectAndroidBackgroundControl(nil)
 		if s.background != nil {
 			s.background.close()
 		}
@@ -132,12 +132,12 @@ func TestConnectPushWorksWithoutSurface(t *testing.T) {
 		t.Errorf("Registrations returned %+v", r)
 	}
 
-	ctrl := driver.CurrentBackgroundControlHost()
+	ctrl := driver.CurrentAndroidBackgroundControlHost()
 	if ctrl == nil {
-		t.Fatal("connectBackgroundRefresh did not connect BackgroundControlHost")
+		t.Fatal("connectBackgroundRefresh did not connect AndroidBackgroundControlHost")
 	}
 	type statusRes struct {
-		st  driver.BackgroundStatus
+		st  driver.AndroidBackgroundStatus
 		err error
 	}
 	stCh := make(chan statusRes, 1)

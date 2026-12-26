@@ -72,7 +72,7 @@ type backgroundReport struct {
 	// Registrations answers a push_registrations.
 	Registrations []driver.PushRegistration `json:"registrations"`
 	// Status answers a background_status.
-	Status *driver.BackgroundStatus `json:"status"`
+	Status *driver.AndroidBackgroundStatus `json:"status"`
 	// Opened answers an open_background_settings.
 	Opened bool `json:"opened"`
 	// Error is a schedule's failure: unavailable where the manifest declares no BackgroundRefreshService, else what the system said; empty once the job is scheduled.
@@ -158,18 +158,18 @@ func pushHostError(err error) error {
 	return err
 }
 
-// controlHost is b as core reaches it for Android background restriction status and settings pages.
-func (b *backgroundRefresh) controlHost() *driver.BackgroundControlHost {
-	return &driver.BackgroundControlHost{
-		Status: func(packageID string) (driver.BackgroundStatus, error) {
+// controlHost is b as package android reaches it for Android background restriction status and settings pages.
+func (b *backgroundRefresh) controlHost() *driver.AndroidBackgroundControlHost {
+	return &driver.AndroidBackgroundControlHost{
+		Status: func(packageID string) (driver.AndroidBackgroundStatus, error) {
 			ctx, cancel := context.WithTimeout(context.Background(), pushListWait)
 			defer cancel()
 			r, err := b.ask(ctx, backgroundCommand{Op: "background_status", PackageID: packageID})
 			if err != nil {
-				return driver.BackgroundStatus{}, bgControlHostError(err)
+				return driver.AndroidBackgroundStatus{}, bgControlHostError(err)
 			}
 			if r.Status == nil {
-				return driver.BackgroundStatus{}, nil
+				return driver.AndroidBackgroundStatus{}, nil
 			}
 			return *r.Status, nil
 		},
@@ -190,7 +190,7 @@ func (b *backgroundRefresh) controlHost() *driver.BackgroundControlHost {
 
 func bgControlHostError(err error) error {
 	if errors.Is(err, driver.ErrBackgroundRefreshUnavailable) {
-		return driver.ErrBackgroundControlUnavailable
+		return driver.ErrAndroidBackgroundControlUnavailable
 	}
 	return err
 }
