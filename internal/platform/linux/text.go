@@ -247,6 +247,9 @@ func (s *textSource) isAttachment(i, n int) bool {
 }
 
 // pangoAnalysis and pangoItem match PangoAnalysis and PangoItem in <pango/pango-item.h>.
+// pangoAnalysisIsEllipsis is PANGO_ANALYSIS_FLAG_IS_ELLIPSIS.
+const pangoAnalysisIsEllipsis = 1 << 1
+
 type pangoAnalysis struct {
 	_                             structs.HostLayout
 	shapeEngine, langEngine, font uintptr
