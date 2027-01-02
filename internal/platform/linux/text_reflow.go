@@ -281,15 +281,21 @@ func (p *preparedText) buildReflowLocked() *textReflow {
 			break
 		}
 
-		var logical pangoRectangle
-		pangoLayoutIterGetRunExtents(iter, nil, &logical)
-		y := logical.Y - baseline
-		h := logical.Height
-		if style.LineHeight > 0 {
-			lh := toPango(style.LineHeight)
-			leading := lh - h
-			y -= leading / 2
-			h += leading
+		var above, below int32
+		if fixed, ok := p.fixedLineBoxLocked(p.w); ok {
+			above, below = fixed.above, fixed.below
+		} else {
+			var logical pangoRectangle
+			pangoLayoutIterGetRunExtents(iter, nil, &logical)
+			y := logical.Y - baseline
+			h := logical.Height
+			if style.LineHeight > 0 {
+				lh := toPango(style.LineHeight)
+				leading := lh - h
+				y -= leading / 2
+				h += leading
+			}
+			above, below = -y, y+h
 		}
 
 		var (
@@ -342,8 +348,8 @@ func (p *preparedText) buildReflowLocked() *textReflow {
 			fontDesc: desc,
 			color:    style.Color,
 			end:      uint32(len(glyphs)),
-			above:    -y,
-			below:    y + h,
+			above:    above,
+			below:    below,
 			yOffset:  gi.yOffset,
 		})
 	}

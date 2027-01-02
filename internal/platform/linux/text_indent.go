@@ -71,15 +71,19 @@ func (l *textLayout) lineOffsetAt(y int32) int32 {
 	}
 }
 
-// drawLines draws the lines of l's PangoLayout into cr, each moved by its lineOffset.
+// drawLines draws the lines of l's PangoLayout into cr, each moved by its lineOffset and fixed line baseline when active.
 func (l *textLayout) drawLines(cr uintptr, x, y driver.Points) {
 	iter := pangoLayoutGetIter(l.layout)
 	defer pangoLayoutIterFree(iter)
-	for {
+	for n := 0; ; n++ {
 		var ink, logical pangoRectangle
 		pangoLayoutIterGetLineExtents(iter, &ink, &logical)
 		left := fromPango(logical.X + l.lineOffset(iter, l.width))
-		cairoMoveTo(cr, float64(x+left), float64(y+fromPango(pangoLayoutIterGetBaseline(iter))))
+		base := pangoLayoutIterGetBaseline(iter)
+		if l.hasFixedLine {
+			base = l.fixedLine.lineBaseline(n)
+		}
+		cairoMoveTo(cr, float64(x+left), float64(y+fromPango(base)))
 		pangoCairoShowLayoutLine(cr, pangoLayoutIterGetLine(iter))
 		if pangoLayoutIterNextLine(iter) == 0 {
 			return
