@@ -341,6 +341,9 @@ func (c *scrollbarCtl) fadeTo(visible, first bool) {
 }
 
 func (c *scrollbarCtl) hoverTrack(over bool) {
+	if c.overTrack.GetUntracked() == over {
+		return
+	}
 	c.overTrack.Set(over)
 	c.touch()
 }
@@ -484,13 +487,18 @@ func (s Scrollbar) Render(cx *core.Scope) core.Node {
 			first = false
 		})
 	})
-	env := cx.Env()
-	// Only a bar with something to scroll takes the pointer while hidden; with
-	// the content in view it stays out of the pointer's way.
-	hoverReveals := func() bool { return c.mode() == ScrollbarHover && env.Desktop() && c.scrollRange() > 1 }
-	takes := func() bool { return shown.Get() || hoverReveals() }
+	track := new(core.Ref)
+	hoverReveals := core.NewMemo(cx, func() bool {
+		return c.mode() == ScrollbarHover && cx.Env().Desktop() && c.scrollRange() > 1
+	})
+	cx.Effect(func() {
+		if hoverReveals.Get() {
+			cx.WatchScrollbarHover(track, c.hoverTrack)
+			cx.Cleanup(func() { c.overTrack.Set(false) })
+		}
+	})
 	inner := func() core.PointerEvents {
-		if takes() {
+		if shown.Get() {
 			return core.PointerEventsBoxNone
 		}
 		return core.PointerEventsNone
@@ -539,10 +547,10 @@ func (s Scrollbar) Render(cx *core.Scope) core.Node {
 	if horizontal {
 		base.Direction = core.Row
 	}
-	return core.View{Class: s.Class, Style: base.Merge(s.Style), Label: s.Label, LabelFunc: s.LabelFunc, TestID: s.TestID, NoFocus: true,
+	return core.View{Ref: track, Class: s.Class, Style: base.Merge(s.Style), Label: s.Label, LabelFunc: s.LabelFunc, TestID: s.TestID, NoFocus: true,
 		StyleFunc: func() core.Style {
 			out := core.Style{PointerEvents: core.PointerEventsNone}
-			if takes() {
+			if shown.Get() {
 				out.PointerEvents = core.PointerEventsAuto
 			}
 			if s.StyleFunc != nil {

@@ -506,6 +506,7 @@ type nodeExtra struct {
 	contentBox *Signal[Bounds]
 	// pointerLocked is allocated only when a Ref observes its pointer lock.
 	pointerLocked *Signal[bool]
+	barHovers     []*barHover
 
 	responder    *Responder // a view's part in the touch responder
 	drop         *viewDrop
@@ -4796,6 +4797,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 	case driver.EventMouseLeave:
 		t.setState(n, stateHovered, false)
 		mouse(h.mouseLeave)
+		t.hoverBars(n, ev.Point, false)
 		if n.tip != nil {
 			t.hoverTip(n, false)
 		}
@@ -4804,6 +4806,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		}
 	case driver.EventMouseMove:
 		mouse(h.mouseMove)
+		t.hoverBars(n, ev.Point, true)
 		if n.text != nil {
 			t.hoverSpan(n, ev, false)
 		}
@@ -5978,8 +5981,8 @@ func (n *node) events() driver.EventMask {
 	bit(driver.EventPressDown, h.pressDown != nil || pressStyled || (n.tip != nil || n.text.spanTip() != nil) && h.press != nil)
 	bit(driver.EventPressUp, h.pressUp != nil || pressStyled)
 	bit(driver.EventMouseEnter, h.mouseEnter != nil || s.Hover != nil || group || peer || n.tip != nil || watched&classHovered != 0)
-	bit(driver.EventMouseLeave, h.mouseLeave != nil || s.Hover != nil || group || peer || n.tip != nil || watched&classHovered != 0)
-	bit(driver.EventMouseMove, h.mouseMove != nil)
+	bit(driver.EventMouseLeave, len(n.barHovers) > 0 || h.mouseLeave != nil || s.Hover != nil || group || peer || n.tip != nil || watched&classHovered != 0)
+	bit(driver.EventMouseMove, len(n.barHovers) > 0 || h.mouseMove != nil)
 	// One bit says the view hears mouse buttons, going down and up: EventMouseUp has none.
 	bit(driver.EventMouseDown, h.mouseDown != nil || h.mouseUp != nil)
 	bit(driver.EventAuxClick, h.auxClick != nil && !n.props.Disabled)

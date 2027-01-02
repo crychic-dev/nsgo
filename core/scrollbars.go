@@ -242,6 +242,57 @@ func barRange(n *node) (*node, stickyRange, bool) {
 	return sv, stickyRange{Cell: n.id, Pinned: true}, true
 }
 
+type barHover struct {
+	owner *Scope
+	track *Ref
+	host  *node
+	fn    func(bool)
+	over  bool
+}
+
+// WatchScrollbarHover is the core's part of base.ScrollbarHover. The mounted
+// track observes its container's mouse moves without taking presses while faded.
+func (cx *Scope) WatchScrollbarHover(track *Ref, fn func(bool)) {
+	if fn == nil || !track.placed() || track.t != cx.tree() {
+		return
+	}
+	p := track.n.nativeParent()
+	if p == nil {
+		return
+	}
+	w := &barHover{owner: cx.current(), track: track, fn: fn}
+	// The pinned host passes the pointer to its scroll view or input.
+	if parent := p.parent; parent != nil && (p.inputBar || parent.scroll != nil && parent.scroll.barHost == p) {
+		w.host = p
+		p = parent
+	}
+	p.ownExtra().barHovers = append(p.barHovers, w)
+	t := track.t
+	t.touch(p)
+	cx.Cleanup(func() {
+		p.barHovers = slices.DeleteFunc(p.barHovers, func(b *barHover) bool { return b == w })
+		t.touch(p)
+	})
+}
+
+func (t *Tree) hoverBars(n *node, at Point, inside bool) {
+	for _, w := range n.barHovers {
+		if w.owner.Disposed() || w.track.n == nil {
+			continue
+		}
+		frame := w.track.n.frame
+		if host := w.host; host != nil {
+			frame.Origin.X += host.frame.Origin.X
+			frame.Origin.Y += host.frame.Origin.Y
+		}
+		over := inside && frame.Contains(at) && w.track.Displayed()
+		if w.over != over {
+			w.over = over
+			t.within(w.owner, func() { w.fn(over) })
+		}
+	}
+}
+
 // scrollWatch is what Scope.WatchScroll holds.
 type scrollWatch struct {
 	owner  *Scope
